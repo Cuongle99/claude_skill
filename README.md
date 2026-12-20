@@ -1,0 +1,113 @@
+# leo-ui-kit
+
+Claude Code plugin + local CLI toolkit for converting **Figma nodes or demo site sections** into verified **PrestaShop Leo Elements** sections.
+
+It packages the conversion workflow and executable checks: runtime preflight, live widget-control schemas, blueprint validation, safe single-section apply with backup/revision and language-scope verification, demo-site reference capture, real-browser QA (screenshots, DOM checks, interaction checks, reference comparison), asset build checks, Product List template verification, homepage media staging/public-URL verification, module data helpers, and documentation audit/sync.
+
+## Requirements
+
+- Node.js **>= 22** (uses built-in `fetch`/`WebSocket` for browser automation; no npm dependencies required).
+- PHP CLI available for the PrestaShop shop.
+- Chrome or Edge installed for reference capture / QA / optional media upload automation (path configurable; `LEO_BROWSER_BIN`).
+- A PrestaShop shop where `leoelements` is installed/enabled (and the relevant Leo modules for menu/slideshow/blog widgets).
+
+## Install / load
+
+This repository is the plugin package: `.claude-plugin/plugin.json`, `skills/`, `scripts/`, `references/`, `tests/` and `evals/` live at its root. Repository: <https://github.com/Cuongle99/claude_skill>.
+
+From a checkout/clone, load it as a local plugin directory with Claude Code:
+
+```bash
+claude --plugin-dir /path/to/claude_skill
+```
+
+It can also be added through your local marketplace/plugin flow as `leo-ui-kit`. The toolkit scripts are plain Node/PHP files and can be run directly without loading the plugin.
+
+## First run in a project
+
+1. From the PrestaShop project root (or any folder inside it), ask Claude to set up the kit or invoke the `leo-setup` skill. Under the hood:
+   ```bash
+   node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" setup detect
+   node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" setup init      # after confirming the facts
+   node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" setup doctor
+   ```
+   `setup init` writes `.leo-ui-kit.json` in the shop root. It contains paths, URLs, binaries and the asset build command only — **never credentials**.
+2. Verify the live runtime (`leo-preflight`):
+   ```bash
+   node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" runtime snapshot
+   ```
+3. Start converting with the main skill (`leo-convert`), giving a Figma node link or demo URL:
+   > "Dựng section này từ Figma/demo: <URL>" — or invoke `/leo-ui-kit:leo-convert`.
+
+The orchestrator runs: **setup/preflight → design-spec → blueprint → build → QA → handoff/stop**. One section per turn; the next section starts only after explicit user approval.
+
+## Skills
+
+| Skill | Purpose |
+| --- | --- |
+| `leo-convert` | Entry/orchestrator: source detection, gates, phase routing, single-section state, handoff stop. |
+| `leo-setup` | Detect/config project adapter (`.leo-ui-kit.json`), doctor checks. |
+| `leo-preflight` | Read-only runtime inventory + troubleshooting (profiles/hooks/lang/modules/widgets/templates/data). |
+| `leo-design-spec` | Figma node or demo site/HTML/image → `spec.md` + reference baseline. |
+| `leo-blueprint` | Spec + runtime + live control schemas → validated `blueprint.json`. |
+| `leo-build` | Re-open source, dry-run + apply exactly one section, backup/revision, hand to QA. |
+| `leo-style-fallback` | Scoped SCSS last resort under a dedicated class + asset build verification. |
+| `leo-qa` | Real-browser QA: screenshots, styles/overflow/links/images/console/interactions, reference comparison, report + stop gate. |
+| `leo-products` | Real Product List templates, user choice, template creation/verification, product widget rules. |
+| `leo-media` | Stage new homepage media, upload/register verified public URLs, prevent hotlinks/local runtime paths. |
+| `leo-module-data` | Inspect/create menu & slideshow data and bind real randkeys; blog uses real existing data. |
+| `leo-docs` | Sync docs after behavior changes, regenerate widget references, audit links/stale paths/secrets. |
+
+Each skill is intentionally short; full rules, design-source handling, state machine and CLI cheatsheet live in `references/`.
+
+## Core safety rules
+
+- Existing profile only — never create/switch profiles; default language (`id_lang`) only — never write other languages.
+- One section per build turn; other sections and order untouched; explicit user approval before the next section.
+- Re-open the exact design source (Figma node or immutable demo baseline) immediately before editing.
+- Live Edit controls first; SCSS only for verified gaps under a dedicated class, built via the configured pipeline.
+- New homepage images/videos: staging → public file host (e.g. Shopify Files) → verified public URL; no local/theme/demo-hotlink URLs.
+- Products: `source="c"`, Home category key from runtime, user-chosen non-`default` Product List template; `source_pl` scope differs for Carousel vs Tabs.
+- No raw SQL writes, no sample XML edits, no core/widget PHP changes, no inline CSS/HTML styles.
+- No tokens/cookies/credentials in config, docs, logs or reports. External uploads require explicit confirmation.
+
+## CLI
+
+```bash
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" --help
+```
+
+See [`references/cli.md`](references/cli.md) for every command/flag and [`references/contract.md`](references/contract.md) for the hard rules. Project-specific docs (`config.docsDir`, `CLAUDE.md`, `AGENTS.md`) take precedence over the plugin's generic references; source and runtime win over stale docs.
+
+## Project config (`.leo-ui-kit.json`)
+
+Generated by `setup init`; facts/commands only:
+
+- `theme`, `shopId`, `baseUrl`, `previewUrlTemplate`, `docsDir`, `workspaceDir`
+- `tools.{php,node,browser,browserMode,cdpPort,browserProfileDir}`
+- `assets.{scssEntry,outputCss,build}` (the build command is project-specific; verify it before relying on SCSS fallback)
+- `media.{provider,stagingDir,adminUrl}`
+- `qa.{viewports,tolerance}`
+
+The workspace defaults to `tmp/leo-ui-kit/` with `runs/<run-id>/` (reference, spec, runtime, blueprint, backups, QA, apply results), `media/manifest.json`, and `state.json`. These artifacts are local; do not commit screenshots, captured URLs, backups or secrets.
+
+## Verification / tests
+
+```bash
+# Run from the plugin root (this repository)
+node --test tests/*.test.mjs
+claude plugin validate .
+```
+
+- Unit tests cover the blueprint validator policies (single section, default language, base hash, unknown controls/options, class rules, media URL rules, product template/source/category/scope, module bindings) plus utilities.
+- `tests/integration.test.mjs` runs read-only CLI checks against a configured PrestaShop repo when explicitly enabled (`LEO_INTEGRATION=1`); it reads `.leo-ui-kit.json` from the project it is run against.
+- Live write tests require a **user-designated test content/profile**; never test `section apply --apply` against production content without permission. `section apply` defaults to dry-run, validates before writing, and verifies language scope/read-back.
+
+## Limits / out of scope
+
+- No private Figma API automation or credential storage; Figma analysis uses the node/tab and screenshots the user provides.
+- No bypassing demo-site login/robots; protected demos use the user's browser session or supplied files.
+- Blog post/category creation is not fabricated by the toolkit; create real editorial content in the module admin.
+- Complex mega-menu columns/widgets and advanced slideshow layers may exceed the simple module-data plan format; the tools refuse unsafe overwrites and ask for manual admin work instead.
+- Shopify Files upload automation is best-effort (UI/login can change); `media register` + `media verify` are the reliable fallback.
+- Applying/QA results do not replace visual review by the user; reports always list remaining deviations and responsive decisions.

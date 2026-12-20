@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://leo-ui-kit.local/schemas/config.schema.json",
+  "title": "leo-ui-kit project config (.leo-ui-kit.json)",
+  "type": "object",
+  "required": ["schemaVersion", "theme", "baseUrl"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "projectRoot": { "type": "string" },
+    "shopRoot": { "type": "string" },
+    "shopId": { "type": "integer", "minimum": 1 },
+    "theme": { "type": "string" },
+    "baseUrl": { "type": "string", "pattern": "^https?://" },
+    "previewUrlTemplate": { "type": "string", "description": "Query/path template with {profileId}; default '?id_leoelements_profiles={profileId}'." },
+    "docsDir": { "type": ["string", "null"] },
+    "workspaceDir": { "type": "string" },
+    "media": {
+      "type": "object",
+      "properties": {
+        "provider": { "type": "string", "default": "shopify-files" },
+        "stagingDir": { "type": "string" },
+        "adminUrl": { "type": "string" },
+        "forbiddenSourceHosts": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "tools": {
+      "type": "object",
+      "properties": {
+        "php": { "type": "string" },
+        "node": { "type": "string" },
+        "browser": { "type": "string" },
+        "browserMode": { "enum": ["headless", "headed"] },
+        "cdpPort": { "type": "integer" },
+        "browserProfileDir": { "type": "string" }
+      }
+    },
+    "assets": {
+      "type": "object",
+      "properties": {
+        "scssEntry": { "type": "string" },
+        "outputCss": { "type": "string" },
+        "build": {
+          "type": "object",
+          "properties": {
+            "cwd": { "type": "string" },
+            "command": { "type": "string" },
+            "args": { "type": "array", "items": { "type": "string" } },
+            "shell": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "qa": {
+      "type": "object",
+      "properties": {
+        "viewports": { "type": "object" },
+        "tolerance": { "type": "object" }
+      }
+    }
+  },
+  "additionalProperties": true
+}

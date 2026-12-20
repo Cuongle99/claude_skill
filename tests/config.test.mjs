@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { normalizeConfig, loadConfig } from '../scripts/lib/config.mjs';
+import { probeImageDimensions, sanitizeStagingName } from '../scripts/lib/media.mjs';
+
+function pngHeader(width, height) {
+  const buffer = Buffer.alloc(24);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(buffer, 0);
+  buffer.writeUInt32BE(width, 16);
+  buffer.writeUInt32BE(height, 20);
+  return buffer;
+}
+
+test('normalizeConfig resolves project-relative paths and policies', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'leo-ui-kit-config-'));
+  const configFile = path.join(dir, '.leo-ui-kit.json');
+  const raw = {
+    schemaVersion: 1,
+    theme: 'demo_theme',
+    baseUrl: 'https://shop.example.test/',
+    docsDir: 'docs/ai-theme',
+    workspaceDir: 'tmp/work',
+    tools: { php: '/usr/bin/php', browser: '/usr/bin/chromium' },
+    assets: { scssEntry: 'themes/demo_theme/front.scss', outputCss: 'themes/demo_theme/front.css' },
+    media: { stagingDir: 'tmp/stage' },
+  };
+  fs.writeFileSync(configFile, JSON.stringify(raw));
+  const config = normalizeConfig(raw, configFile);
+  assert.equal(config.root, fs.realpathSync(dir) === dir ? dir : path.resolve(dir));
+  assert.equal(config.paths.docsDir, path.join(dir, 'docs', 'ai-theme'));
+  assert.equal(config.paths.workspaceDir, path.join(dir, 'tmp', 'work'));
+  assert.equal(config.paths.mediaStagingDir, path.join(dir, 'tmp', 'stage'));
+  assert.equal(config.paths.scssEntry, path.join(dir, 'themes', 'demo_theme', 'front.scss'));
+  assert.equal(config.policies.singleSectionPerTurn, true);
+  assert.equal(config.policies.defaultLanguageOnly, true);
+  assert.equal(config.policies.productSource, 'c');
+  assert.equal(config.policies.forbidProductTemplateDefault, true);
+  const loaded = loadConfig({ configPath: configFile });
+  assert.equal(loaded.theme, 'demo_theme');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('image dimension probe handles PNG headers and staging names are safe', () => {
+  const dims = probeImageDimensions(pngHeader(640, 480));
+  assert.deepEqual({ width: dims.width, height: dims.height, format: dims.format }, { width: 640, height: 480, format: 'png' });
+  assert.equal(sanitizeStagingName('Home Hero (Desktop).WEBP'), 'home-hero-desktop.webp');
+  assert.equal(probeImageDimensions(Buffer.from('not an image')).width, null);
+});

@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "runId": "fixture-valid",
+  "sectionSlug": "fixture-valid",
+  "designSource": {
+    "type": "demo",
+    "hosts": ["demo.example.com"]
+  },
+  "target": {
+    "profileId": 1,
+    "shopId": 1,
+    "idLang": 1,
+    "language": "default",
+    "hook": "displayFooter",
+    "contentId": 1,
+    "contentKey": "content3698017515",
+    "mode": "append",
+    "baseContentHash": "3fa42f755a1f1870f6165daf0a827ea0edae462cfbcffa3deecac339d0d4aaf8"
+  },
+  "section": {
+    "id": "fk-valid-01",
+    "elType": "section",
+    "isInner": false,
+    "settings": {
+      "_title": "Fixture valid section",
+      "layout": "boxed",
+      "css_classes": "fixture-valid-section"
+    },
+    "elements": [
+      {
+        "id": "fk-valid-01-col",
+        "elType": "column",
+        "isInner": false,
+        "settings": {
+          "_column_size": 100
+        },
+        "elements": [
+          {
+            "id": "fk-valid-01-heading",
+            "elType": "widget",
+            "widgetType": "heading",
+            "settings": {
+              "title": "Fixture heading",
+              "header_size": "h2",
+              "align": "center",
+              "_css_classes": "fixture-valid-heading"
+            },
+            "elements": []
+          }
+        ]
+      }
+    ]
+  },
+  "decisions": {
+    "approvedTemplateKeys": []
+  }
+}

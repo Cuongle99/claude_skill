@@ -1,0 +1,69 @@
+---
+name: leo-convert
+description: Convert a Figma node or demo site page/section into one verified PrestaShop Leo Elements section with the leo-ui-kit workflow. Use when the user asks to build, convert or clone a UI/section into PrestaShop with Leo Elements/leoelements, sends a Figma node link or demo URL, gives feedback on a section, or approves moving to the next section. Keeps one section per turn, default language only, existing profile, explicit product/media gates, and stops for user review.
+argument-hint: "<Figma node URL | demo site URL | feedback | approval for next section>"
+---
+
+# Leo UI conversion orchestrator
+
+Read these first (or read the matching `SKILL.md` directly if the Skill tool is unavailable):
+
+- `${CLAUDE_PLUGIN_ROOT}/references/contract.md` — hard rules and source priority.
+- `${CLAUDE_PLUGIN_ROOT}/references/workflow-state.md` — states, gates, handoff.
+- `${CLAUDE_PLUGIN_ROOT}/references/design-sources.md` — Figma vs demo site.
+- `${CLAUDE_PLUGIN_ROOT}/references/cli.md` — exact commands.
+
+Use `node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" ...` (PowerShell: `node "$env:CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" ...`). If the variable is not available, resolve the loaded plugin path once and keep using it.
+
+## Start every turn
+
+1. **Config + state.**
+   - `state show`. If an active section exists, read its `runId`, `slug`, `hook`, `status`, `note`.
+   - Need project config? `setup doctor` (read-only). If `.leo-ui-kit.json` is missing or broken, run **leo-setup** first; never invent paths, URLs, theme or build commands.
+2. **Classify the request.**
+   - **New design source** (Figma node link, demo URL/page, HTML/image) with no active section, or after explicit approval.
+   - **Feedback/fix** on the active section → stay on that section.
+   - **Explicit approval** to move on → `state approve --note "<user's words>"` only when the user clearly approves leaving the current `awaiting_user` section.
+   - **Question/analysis only** → follow read-only phases and stop before build.
+3. **Respect the lock.** While an active section is `spec_ready`, `blueprint_ready`, `built`, `qa_failed` or `awaiting_user`, a new Figma/demo source does **not** start a new section. Finish the current one or ask whether to abandon it (`state clear --reason ...`). Never pass `--allow-new` without the user's explicit switch instruction.
+4. Read the project rules that apply (via `config.docsDir`/project `CLAUDE.md`, `AGENTS.md`). Required project docs: element/Section/Column guides before layout settings, widget docs for every widget used, product-template guide for product widgets, slideshow/menu guides when those widgets are used. Project docs + live source/runtime override plugin references.
+
+## Run the phases in order (one section per turn)
+
+Use these skills in sequence; read their `SKILL.md` if Skill invocation is unavailable:
+
+1. **leo-setup** — only when config/doctor is missing/broken. It writes `.leo-ui-kit.json` only after user confirmation.
+2. **leo-preflight** — `runtime snapshot --run <run-id>` (or `--out`) when starting a run or before writing; `runtime verify --run <run-id>` before applying after time has passed. Confirms profile/hook/content, default language, modules, widget registry, templates, menu/slideshow/blog. Read-only.
+3. **leo-design-spec** — for the given source:
+   - Demo site: capture the baseline (`reference capture`) and analyze it; no hotlinked assets.
+   - Figma: open the exact node in the user's open tab and measure it; no API credentials.
+   - Whole page: propose the ordered section list and hook mapping, then ask which section this turn covers (one section only).
+   - Creates `runs/<run-id>/spec.md`; does not change layout. If the user asked for analysis only, stop here (state `spec_ready`).
+4. **leo-blueprint** — maps the spec to Section → Column → widget using live control schemas; resolves product template / new media / module data decisions first; writes and validates `blueprint.json` (state `blueprint_ready`). Present the table/decisions to the user. Stop here if the user asked to plan first or if a blocking decision is unanswered.
+5. **leo-build** — reopens the exact source, re-validates against fresh runtime, dry-runs then applies exactly one section. Uses **leo-style-fallback**, **leo-products**, **leo-media**, **leo-module-data** only as required by the blueprint. Sets state `built`; never calls the section finished.
+6. **leo-qa** — real frontend/browser QA at the agreed viewports, reference comparison when the source is a demo baseline or manual reference, interaction checks from the blueprint. FAIL → fix only this section and re-run QA. PASS → state `awaiting_user`, report and **STOP**.
+7. **leo-docs** — only when the work changed widget/theme behavior or docs need syncing, not for a normal section build.
+
+## Decisions that block apply (ask before writing)
+
+- Product widget: show `products list` results and ask which existing template or whether to create one (**leo-products**); record `decisions.approvedTemplateKeys`; never use `default` or empty `source_pl`.
+- New homepage images/videos: explain staging + Shopify Files upload and get explicit confirmation before `media publish --apply` (**leo-media**); verify public URLs; never hotlink the demo or use local/theme paths.
+- New menu/slideshow data: show `modules inspect` + plan and confirm before `modules apply --apply` (**leo-module-data**); real randkeys/IDs only; blog content is not fabricated.
+- Conflicting Figma/demo sources or ambiguous scope/hook: ask which source governs.
+- Any need to change profile, hook, language or another section: stop and ask; not part of the normal flow.
+
+Use AskUserQuestion when available for genuine choices; otherwise ask a concise numbered question. Do not block on decisions that are already settled in the blueprint/user message. Keep asking only for what cannot be inferred.
+
+## Non-negotiables (repeat)
+
+- Never create/switch/change profiles or write languages other than the shop default (`id_lang`).
+- Exactly one section per build turn; no other section or order changes. Feedback stays on the current section until the user explicitly approves moving on.
+- Re-open the exact source immediately before any build/fix.
+- Live Edit controls first; SCSS only for verified gaps, scoped under a dedicated class; build asset with the toolkit.
+- No raw SQL, no sample XML edits, no core/widget PHP changes, no inline CSS/HTML styles, no fake purchase markup.
+- No tokens, cookies, credentials or admin URLs with tokens in files/logs/reports.
+- QA PASS is not user approval. Never claim pixel parity while differences remain.
+
+## End of turn
+
+After a build/fix+QA turn, write/update the handoff report using `${CLAUDE_PLUGIN_ROOT}/references/templates/handoff-report.md` (Vietnamese, concise): section/hook/profile/content/run, structure, files + runtime write evidence (backup/revision/hashes), QA result + report path, remaining desktop differences, responsive decisions, unverified items, and the explicit stop awaiting review. Do not start another section in the same turn.

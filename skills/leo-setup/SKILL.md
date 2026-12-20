@@ -1,0 +1,38 @@
+---
+name: leo-setup
+description: Detect and configure the leo-ui-kit project adapter for a PrestaShop shop using Leo Elements, or run doctor checks. Use on first use in a project, after changing machines/shops, when .leo-ui-kit.json is missing or invalid, or when setup doctor reports missing PHP/browser/theme/docs/asset paths.
+argument-hint: "[detect | init | doctor]"
+---
+
+# Project setup and doctor
+
+Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` and `${CLAUDE_PLUGIN_ROOT}/references/cli.md` first. Setup writes only the project config file `.leo-ui-kit.json`; it never modifies the shop database, theme, modules or profiles.
+
+## Detect and confirm (first use)
+
+1. From the project directory run:
+   ```bash
+   node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" setup detect
+   ```
+   It finds the PrestaShop root, reads shop/theme/base URL/language through the CLI bootstrap, and checks PHP, Node, browser, theme directory, SCSS entry/compiled CSS and docs. If detection fails, report exactly which check failed; ask the user for the missing path/command rather than guessing. Optional overrides: `--php`, `--browser`, `--base-url`, `--theme`, `--docs-dir`, `--asset-command`.
+2. Show the user the proposed config facts: shop root, shop id, theme, base URL, preview URL template, docs dir, workspace/staging dirs, PHP/Node/browser binaries, SCSS entry/output, build command, media destination. Confirm anything uncertain:
+   - base URL must be the frontend URL the shop actually serves (do not assume from folders);
+   - asset build command must compile the configured SCSS entry into the configured output CSS — run `assets build --dry-run` to show it; if the project has a different pipeline, ask for the correct command (or env `LEO_ASSET_BUILD_COMMAND`) and pass `--asset-command`;
+   - media provider/admin URL: keep the project policy; do not invent an upload destination.
+3. Only after the user confirms, write the config:
+   ```bash
+   node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" setup init
+   ```
+   If config already exists, do not overwrite; use `--force` only after explicit confirmation. The config holds facts/paths/commands only — never tokens, cookies, passwords or admin URLs with tokens.
+4. Run `setup doctor` and then a read-only `runtime snapshot` to confirm Leo Elements, modules and default language are reachable. Report the result.
+
+## Doctor / repair
+
+- Run `node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" setup doctor`. Report errors/warnings verbatim (theme mismatch, base URL mismatch, missing docs/SCSS/build, browser not found, module disabled, PHP failure).
+- Fix only by updating config values the user confirms (edit `.leo-ui-kit.json` accordingly, or re-run `setup init --force` with corrected override flags). Do not silently guess paths or switch the active profile/theme. For missing browser/PHP, ask the user to install or provide a path.
+- If `docsDir` is absent, the plugin still works with generic references but project-specific rules keep priority; state that limitation.
+- Document any project-specific build caveat for the skills (e.g. asset command verified/not verified).
+
+## Output
+
+A short summary: config path, checked facts, unresolved warnings, and next command (`runtime snapshot` / `leo-preflight`). Do not start converting a design in this skill.

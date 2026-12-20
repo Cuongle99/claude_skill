@@ -1,0 +1,85 @@
+# CLI cheatsheet — leo-ui-kit
+
+Run the toolkit with Node from the project (or any directory inside it, since config lookup walks upward):
+
+```bash
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" <command> [action] [flags]
+```
+
+On Windows PowerShell use `node "$env:CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" ...` or call `node "${CLAUDE_PLUGIN_ROOT}/scripts/leo.mjs" ...` from Git Bash. If the variable is unavailable in your shell, locate the loaded `leo-ui-kit/scripts/leo.mjs` file and use its path. Every command accepts `--json`; most mutating commands also accept `--config <path>`.
+
+## Setup and environment
+
+- `setup detect` — inspect PrestaShop root, PHP/Node/browser, theme, docs, SCSS entry. Does not write.
+- `setup init [--force]` — write `.leo-ui-kit.json` at the shop root after the user confirms the detected values.
+- `setup doctor` — validate config paths, binaries, theme, module and docs. Read-only.
+- `runtime snapshot [--profile <id>] [--run <run-id> | --out <file>]` — fresh read-only runtime inventory; writes a JSON snapshot only when asked.
+- `runtime verify --run <run-id> | --snapshot <file>` — compares a saved snapshot with current runtime; exit 2 when stale.
+- `widgets schema --types heading,LeoProductTab,section,column [--all] [--out <file>]` — live control schema + allowed option keys + registration/editable status. Save to a run path with `--out "<run-dir>/widgets-schema.json"`.
+- `run create --slug <slug> [--run <id>]` — create a workspace run directory (`runs/<run-id>/...`); prints `runId` and paths. `run latest` prints the latest run id.
+- `state show|set|approve|clear` — single-section workflow state (see `workflow-state.md`).
+
+## Validate and write one section
+
+- `validate --blueprint <file> [--runtime <file>] [--out <file>]` — fresh runtime + runtime widget schema + policy checks. Exit 1 on errors. (A saved `--runtime` is for fixtures only; normal flow uses fresh.)
+- `section apply --plan <blueprint.json> [--run <run-id>]` — validates, then **dry-run** by default and shows count/index/hash changes. Add `--apply` to write.
+- `section apply --plan <blueprint.json> [--run <run-id>] --apply` — writes one section through the save path, creates backup + revision, verifies only the target default-language row changed, clears caches. Refuses stale `baseContentHash`.
+- `section rollback --backup <backup.json> [--run <run-id>]` — dry-run; add `--apply` to restore a backup (makes a safety backup first).
+- `section apply` automatically runs the validator; `--no-validate` exists only for debugging and should not be used in the workflow.
+
+Blueprint required shape (see `schemas/blueprint.schema.json`):
+
+```json
+{
+  "schemaVersion": 1,
+  "runId": "<run-id>",
+  "sectionSlug": "<slug>",
+  "designSource": { "type": "figma|demo|mixed|import-html|import-image", "hosts": ["demo.example.com"] },
+  "target": {
+    "profileId": 3, "shopId": 1, "idLang": 1, "language": "default",
+    "hook": "displayHome", "contentId": 11, "contentKey": "content...",
+    "mode": "append|replace|insert-after|insert-before",
+    "targetSectionId": null,
+    "baseContentHash": "<contentHash from runtime snapshot>"
+  },
+  "section": { "id": "unique-id", "elType": "section", "isInner": false, "settings": {}, "elements": [] },
+  "decisions": { "approvedTemplateKeys": [] }
+}
+```
+
+## Design reference (demo site / imported files)
+
+- `reference capture --url <url> --slug <slug> [--run <run-id> | --out <dir>] [--viewports desktop=1920x1080,tablet=768x1024,mobile=390x844] [--fresh] [--headed] [--attach-port <port>] [--note "<text>"] [--source-type demo] [--wait-ms <ms>]`
+  - Captures an immutable baseline under `<run>/reference/` (or `--out`): `reference.json`, `REFERENCE-REPORT.md`, `screenshots/`, `viewports/*.json`, `assets.json`.
+  - If `reference.json` already exists it refuses unless `--fresh` (creates a new sibling `reference-<timestamp>/`).
+  - Supports `file://` URLs / local HTML for fixtures. Never stores cookies/tokens.
+- `reference import --html <file> --slug <slug> [...]` — same pipeline for a saved HTML page.
+- `reference import --image <file> --slug <slug> [--note ...]` — copy a manual reference image (no DOM measurements).
+- `reference analyze --reference <reference.json> [--viewport <name>] [--section <index>]` — inspect sections; with `--section` returns filtered typography/images/backgrounds/videos/links/controls/outline.
+
+## QA in a real browser
+
+- `qa run [--url <url> | --html <file>] [--profile <id>] [--selector <css> | --section-id <id>] [--reference <reference.json>] [--ref-section <index>] [--viewports ...] [--checks <file>] [--run <run-id> | --out <dir>]`
+  - Without `--url`, opens `baseUrl` + profile preview query. With `--profile`, uses `previewUrlTemplate` from config.
+  - With `--reference` and no `--viewports`, reuses the baseline viewports. `--ref-section` is the baseline section index for comparison (desktop reference frame for Figma comes from the spec; demo site uses its baseline index).
+  - Outputs `qa-report.json`, `qa-report.html`, and screenshots. Exit 0 = PASS, 2 = FAIL (issues found), 1 = tool error.
+  - `--checks` JSON: `{"interactions":[{"name":"open menu","actions":[{"type":"click","selector":"..."},{"type":"wait","ms":400},{"type":"expectVisible","selector":"..."}]}]}`. Supported actions: `click`, `hover`, `wait`, `press`, `expectVisible`, `expectHidden`, `expectText` (`contains`/`equals`), `expectAttribute`, `expectCount`, `eval`.
+- `qa report --report <qa-report.json> [--html <out.html>]` — re-print/re-render an existing report.
+
+## Assets, products, media, modules, docs
+
+- `assets build [--dry-run] [--selector .class] [--run <run-id>] [--out <file>]` — run the configured build command, report hash/mtime, verify a selector exists in compiled CSS. Never edit built CSS by hand.
+- `products list` — real templates for this shop (record, theme `.tpl`, shop active flag, usage). Never auto-select.
+- `products verify --key <plist_key>` — verify record + theme/module file.
+- `products create --plan <template-plan.json>` — dry-run; add `--apply` only after user approved the template plan. Plan: `{ "plist_key": "plist...", "name": "...", "class": "...", "params": { "gridLeft": [], "gridRight": [] } }`. Fragment names are validated against theme/module files first.
+- `media prepare --reference <reference.json> [--section <index>] [--limit N] [--manifest <file>] [--skip-download]` — download reference assets to the configured staging dir (default `tmp/homepage-images/`) without touching the runtime.
+- `media prepare --files a.png,b.webp | --file <path> [--manifest <file>]` — stage local exports (Figma exports, manual assets).
+- `media verify --url <url>[,<url>] | --manifest <file>` — unauthenticated public fetch, HTTP status/content type/decode/dimensions. Exit 2 on failure.
+- `media publish --manifest <file>` — dry-run list; add `--apply` only after explicit user confirmation. Opens a headed persistent browser profile to the configured file-admin URL; best-effort automation of file selection. If login/UI prevents upload or URL detection, entries remain staged — upload manually and use `media register`.
+- `media register --manifest <file> --entry <id|filename> --url <publicUrl>` — verify a public URL and attach it to an entry.
+- `modules inspect` — real menu groups/items, slideshow groups/slides, blog categories/posts. Read-only.
+- `modules apply --plan <module-plan.json>` — dry-run; add `--apply` only after user confirmed and data will be created for the default language. Plan scope `slideshow` (`group` + `slides[]` with `title`, `image_url`, optional `layer_html`/`layers`/`params`) or `menu` (`group` + `items[]` with `ref`, `title`, `type`, `item`, optional `parent`, `url`, `position`). Refuses existing titles/randkeys; blog only inspects existing real data.
+- `docs audit` — checks relative links, stale old theme name and likely secrets; exit 2 on issues.
+- `docs regen [--dry-run]` — run the project's `generate-widget-reference.mjs` after widget behavior changes.
+
+Project config `.leo-ui-kit.json` fields: `shopRoot`, `shopId`, `theme`, `baseUrl`, `previewUrlTemplate`, `docsDir`, `workspaceDir`, `media.{provider,stagingDir,adminUrl}`, `tools.{php,node,browser,browserMode,cdpPort,browserProfileDir}`, `assets.{scssEntry,outputCss,build}`, `qa.{viewports,tolerance}`. Never put secrets, cookies or tokens in it.

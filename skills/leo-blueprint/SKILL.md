@@ -1,0 +1,75 @@
+---
+name: leo-blueprint
+description: Turn a section spec, runtime snapshot and live Leo Elements control schemas into a validated single-section blueprint (element tree + target + decisions) for PrestaShop. Use before building any section, when mapping a design to Leo widgets, when checking control keys/option values, or when updating a blueprint after feedback. Does not write layout.
+argument-hint: "<run-id> [--section-slug <slug>]"
+---
+
+# Section spec → validated blueprint
+
+Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md`, `${CLAUDE_PLUGIN_ROOT}/references/workflow-state.md`, `${CLAUDE_PLUGIN_ROOT}/references/cli.md`, and `${CLAUDE_PLUGIN_ROOT}/references/schemas/blueprint.schema.json`. Then read the project docs required by the widgets you plan to use:
+
+- element/Section/Column guides before writing element settings;
+- each actual widget's doc/source (`_register_controls()`/render when needed) — never infer controls from a similar widget;
+- product template doc + `${CLAUDE_PLUGIN_ROOT}/references/modules/product-template.md` for product widgets;
+- menu/slideshow/blog docs when those widgets are involved.
+
+This skill writes `blueprint.json` (and validation reports) only. It does not write layout, media uploads, templates or module data.
+
+## Inputs
+
+- Run + `spec.md` from **leo-design-spec** (load state via `state show`). If the spec is missing or the wrong source, go back to leo-design-spec.
+- Fresh runtime: `runtime snapshot --run <run-id> [--profile <target-profile-id>]`. Use its default language id, selected/target profile, hooks, content ids/keys/hashes, `homeCategory.optionKey`, modules, templates, menu/slideshow/blog data. Never reuse a snapshot after runtime/content changed.
+- Source reopening if measurements need confirmation (Figma tab/demo baseline).
+
+## 1. Target
+
+Pick an existing profile/hook/content from runtime (never create/change profiles). Set:
+
+- `profileId` (the profile the user designated or payload target), `shopId`, `idLang = runtime.language.defaultId`, `language: "default"`;
+- `hook`, `contentId`, `contentKey` from that profile's hook mapping (must match exactly);
+- `mode`: `append` for a new section at the end, `replace` to update the current section (feedback), `insert-after`/`insert-before` only when the user asked for a specific position; include `targetSectionId` for non-append modes;
+- `baseContentHash` = target content's `contentHash` from the fresh snapshot.
+
+If the intended hook has more than one candidate or the profile choice is ambiguous, ask the user before building the blueprint.
+
+## 2. Live schema and widget mapping
+
+1. List candidate widget/module types from the design (including inner section slider, Leo widgets, etc.). Dump their live schema once:
+   ```bash
+   node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" widgets schema --types section,column,<widget1>,<widget2>,... --out "<run-dir>/widgets-schema.json"
+   ```
+   (or `--all`). Check `registered` and `editable` (editable=false usually means license blocked — report instead of building with it). `not registered` cannot be saved even if a PHP file exists.
+2. For each design component choose the least-specialized registered Leo widget/module that expresses the real behavior:
+   - static hero/banner → `image-box`, `image` + `heading`/`button`, or Leo images; interactive slider → `LeoSlideshow` (module data);
+   - navigation → `LeoBootstrapmenu`, `LeoAjaxSearch`, `shopping-cart`, `sign-in` only with real data/modules enabled;
+   - products → `LeoProductCarousel` / `LeoProductTab` (product rules below);
+   - links/footer → `LeoBlockLink`; blog → `LeoBlog`; hotspots → `LeoHotspot`; etc.
+   Do not approximate purchase/account/cart behavior with static HTML (`html`/`LeoGenCode`) when a connected widget exists. Use custom HTML only for decoration/content that has no widget and must not fake shop behavior.
+3. Resolve **blocking data decisions before finalizing settings**:
+   - **Product widgets:** run `products list`, show the user real templates and ask which to use / whether to create one (use **leo-products**). Record chosen keys in `decisions.approvedTemplateKeys`. Carousel: `source="c"`, `category=runtime.homeCategory.optionKey`, widget-level `source_pl=<key>`. Tabs: same source/category/`source_pl` in every `items[]` entry, no widget-level `source_pl`. Never `default`/empty. If the user hasn't decided, stop and ask; do not write a blueprint with an incomplete product widget.
+   - **New homepage media:** classify and stage/upload with **leo-media**. New images/videos must be public file URLs (verify with `media verify`); never put staging paths, demo hotlinks, theme/module paths or admin URLs in settings. Use `MEDIA`/URL object shapes from the schema (`{ "url": "...", "id": 0 }` for media with external URL). Product/brand/category/blog images keep real shop data URLs.
+   - **Menu/slideshow/blog:** use **leo-module-data** to inspect/create real groups/data. Bind real randkeys: `LeoBootstrapmenu.source`; `LeoSlideshow.source__desktop/tablet/mobile` (never legacy `source`); `LeoBlog` real categories. Do not invent randkeys/IDs.
+   - **Conflicting source aspects / missing content:** ask the user and record the decision in `blueprint.decisions.notes`.
+4. Build the `section` object:
+   - `id` unique (not present in current content unless replacing with the same id), `elType: "section"`, `isInner: false`; columns with `_column_size` and settings; widgets with `elType: "widget"`, `widgetType`, `settings`, empty `elements`; inner sections only inside columns with `isInner: true`.
+   - Every setting key must exist in the live schema (or be the structural column `_column_size`). Use the real value shape: select/choose use option keys (not labels), URL = `{url,is_external,nofollow}`, media = `{url,id}`, slider/dimensions = objects with unit/size or sides as documented by the project docs/templates, repeater = arrays of objects with valid fields, icons = `{value,library}`. Use `_tablet`/`_mobile` variants only when the schema exposes them; design tablet/mobile from the spec.
+   - **Styles via Live Edit first:** map the spec's style table to Section/Column/widget controls (layout, width, gap, padding/margin, background/overlay, border/radius/shadow, typography, colors, hover, responsive). Read the control docs when unsure of the key shape.
+   - Only for properties with no workable control, list an SCSS gap: add a meaningful class in `css_classes` (section/column) or `_css_classes` (widget), never with a dot; include `styleGaps: [{class, target, reason, scssPlan}]`. Do not add inline styles or `<style>` in HTML/content (validator rejects them).
+   - Copy/content: use real text, real shop URLs (no `#`/placeholder/Figma/temp links), correct heading tags/order, alt text, real target URLs from runtime/shop or user. No fake product/cart/account markup.
+   - Put the `designSource` metadata (`type`, hosts/reference path/section index) in the blueprint so media/hotlink checks know which demo hosts are forbidden.
+
+## 3. Write, validate, and present
+
+1. Write `<run-dir>/blueprint.json` matching the schema, including `schemaVersion: 1`, `runId`, `sectionSlug`, `designSource`, `target`, `section`, `decisions.approvedTemplateKeys`, optional `styleGaps`/`expectations`.
+2. Validate against fresh runtime + live schema:
+   ```bash
+   node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" validate --blueprint "<run-dir>/blueprint.json" --out "<run-dir>/validation.json"
+   ```
+   Fix every error (unknown control/key, invalid option, wrong class key, media URL, product template/category/source, module randkey, missing target id, stale hash, multiple sections, HTML inline style, etc.). Do not use `--runtime` cached files in normal flow; fresh runtime is the point.
+3. Update state: `state set --run <run-id> --slug <slug> --hook <hook> --status blueprint_ready --allow-new` (only for the first set of this section).
+4. Present to the user (Vietnamese, concise):
+   - Section → Column → widget table with key control choices and responsive values;
+   - data bindings (product template key chosen, module randkeys, public media URLs);
+   - SCSS gaps if any (class + why controls are insufficient);
+   - **blocking questions** (unanswered product template/media/module/source conflicts) — stop and ask.
+   Do not call `section apply` here. In the orchestrator flow, return control to **leo-build** once validation passes and no blocking question remains.

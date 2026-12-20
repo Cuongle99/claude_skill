@@ -1,0 +1,55 @@
+---
+name: leo-build
+description: Deploy exactly one validated Leo Elements section into PrestaShop through the safe save path, after re-opening the design source and checking prerequisites. Use to build a new section from a blueprint, replace the current section after feedback, or apply a small validated config update to one section. Dry-run first; backup/revision/read-back verification; never touches other sections, languages or profiles.
+argument-hint: "<run-id> [--blueprint <path>]"
+---
+
+# Build exactly one section
+
+Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md`, `${CLAUDE_PLUGIN_ROOT}/references/workflow-state.md` and `${CLAUDE_PLUGIN_ROOT}/references/cli.md` first. Use `node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" ...`.
+
+## Preconditions (stop if any fails)
+
+1. **Config + state**: `setup doctor` passes; `state show` identifies the active section/run or this is the approved first setup of the run. If the blueprint targets a different active section while another is locked, do not proceed (`workflow-state.md`).
+2. **Blueprint validated**: run fresh validation yourself:
+   ```bash
+   node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" validate --blueprint "<run-dir>/blueprint.json"
+   ```
+   It must exit 0. Validation uses a fresh runtime; if it reports a stale base hash, get a new `runtime snapshot --run <run-id>`:
+   - if only unrelated content/sections changed and the target section is unchanged, update `target.baseContentHash` (and any changed target ids from the fresh snapshot) and re-validate;
+   - if the target content/section changed unexpectedly, stop and ask the user; never overwrite concurrent work.
+3. **Re-open the exact design source immediately before editing** (Gate 4):
+   - Figma: open the exact node in the user's open tab; compare key measurements/states with `spec.md`/blueprint.
+   - Demo site: reopen the immutable baseline (`reference.json`, screenshots, `reference analyze --section ...`) at the current viewport; do not silently switch to a newer live capture.
+   - If values changed vs the spec, update spec + blueprint and re-validate before applying; for major changes, check with the user.
+4. **Blocking decisions are resolved** (validator enforces most):
+   - Product widgets: approved template key(s) are in the blueprint; `products verify --key ...` valid; user actually chose them.
+   - New homepage media: entries are published and verified public URLs (`media verify --url ...` or manifest entries `status=published` with verification); no staging/local/demo URLs in settings.
+   - Module data: group randkeys/IDs exist in runtime (`modules inspect`/snapshot); if new data is needed, run **leo-module-data** first.
+   - SCSS gaps are listed with class names; the class is already present in the relevant `css_classes`/`_css_classes` setting so SCSS can target it after apply. Do not put inline CSS in the section.
+5. Save a fresh runtime snapshot into the run (`runtime snapshot --run <run-id>`) and ensure the blueprint's `baseContentHash` matches it. If the blueprint was edited (e.g., adding a class or fixing a control), validation must be re-run.
+
+## Apply (single section only)
+
+1. **Dry-run**:
+   ```bash
+   node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" section apply --plan "<run-dir>/blueprint.json" --run <run-id>
+   ```
+   Check the output: correct mode (`append`/`replace`/...), target profile/hook/content key/id, section id, counts (`before -> after`), changed indexes (exactly the new/replaced section), expected hash transition. Dry-run validates again and writes `apply-dry-run.json` under the run.
+2. **Apply** (only after dry-run looks right and the user's request covers building this section):
+   ```bash
+   node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" section apply --plan "<run-dir>/blueprint.json" --run <run-id> --apply
+   ```
+   The script creates a backup (`<run-dir>/backups/content-*.json`), creates a revision of the previous content, saves the new JSON for the target `id_lang` via `LeoElementsContentsModel`, verifies read-back and that **other language rows/languages are unchanged**, clears content CSS/Smarty/PrestaShop caches, and records `apply-result.json`. Never call raw SQL or edit XML/sample files. If apply fails, report the error verbatim and stop (do not retry blind; the backup path is in the error/output when available).
+3. **Style fallback** (only when the blueprint has SCSS gaps or a control genuinely cannot express a required property): invoke **leo-style-fallback** now. It edits the configured SCSS entry, builds assets with `assets build --selector .<class>` and verifies compiled CSS. If no gap, do not touch SCSS/build.
+4. **Record state**: `state set --run <run-id> --slug <slug> --hook <hook> --status built --source-type <type>`. Do not report the section as done and do not call `state approve`; **leo-qa** must run next.
+
+## Feedback / replace flow
+
+- User feedback stays on the active section. Re-open the source, update the spec if visual values changed, update the blueprint keeping the same target/hook and `mode: "replace"` with `targetSectionId = current section id` (or the new id if intentionally re-keying; it must not collide with other sections), re-validate, dry-run, apply. Use fresh `baseContentHash`.
+- Replace exactly one section; never rebuild/edit other sections or the profile/params.
+- After apply, go to **leo-qa** again and stop for review.
+
+## Result to return
+
+Include: target (profile/hook/content/lang/shop), mode, section id, before/after counts & changed indexes, hashes, backup path, revision id, verification facts (other languages unchanged), asset-build result if any, files touched, state now `built`. Confirm what was verified vs not (no QA yet). The orchestrator will run QA and write the final handoff.

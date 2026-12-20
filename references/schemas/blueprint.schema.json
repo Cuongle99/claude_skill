@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://leo-ui-kit.local/schemas/blueprint.schema.json",
+  "title": "leo-ui-kit blueprint",
+  "type": "object",
+  "required": ["schemaVersion", "target", "section"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "runId": { "type": "string" },
+    "sectionSlug": { "type": "string" },
+    "designSource": {
+      "type": "object",
+      "properties": {
+        "type": { "enum": ["figma", "demo", "mixed", "import-html", "import-image"] },
+        "hosts": { "type": "array", "items": { "type": "string" } },
+        "referenceHosts": { "type": "array", "items": { "type": "string" } },
+        "url": { "type": "string" },
+        "referencePath": { "type": "string" },
+        "sectionIndex": { "type": "integer" }
+      }
+    },
+    "target": {
+      "type": "object",
+      "required": ["profileId", "shopId", "idLang", "hook", "contentId", "contentKey", "baseContentHash"],
+      "properties": {
+        "profileId": { "type": "integer", "minimum": 1 },
+        "profileKey": { "type": "string" },
+        "shopId": { "type": "integer", "minimum": 1 },
+        "idLang": { "type": "integer", "minimum": 1 },
+        "language": { "enum": ["default"] },
+        "hook": { "type": "string", "pattern": "^display[A-Za-z0-9]+$" },
+        "contentId": { "type": "integer", "minimum": 1 },
+        "contentKey": { "type": "string" },
+        "mode": { "enum": ["append", "replace", "insert-after", "insert-before"] },
+        "targetSectionId": { "type": ["string", "null"] },
+        "baseContentHash": { "type": "string", "minLength": 64 }
+      }
+    },
+    "section": {
+      "type": "object",
+      "required": ["id", "elType", "elements"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+        "elType": { "const": "section" },
+        "isInner": { "const": false },
+        "settings": { "type": "object" },
+        "elements": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["id", "elType", "elements"],
+            "properties": {
+              "elType": { "const": "column" },
+              "elements": { "type": "array" }
+            }
+          }
+        }
+      }
+    },
+    "decisions": {
+      "type": "object",
+      "properties": {
+        "approvedTemplateKeys": {
+          "type": "array",
+          "items": { "type": "string", "not": { "const": "default" } },
+          "description": "Product List template keys explicitly chosen/approved by the user for this blueprint."
+        },
+        "notes": { "type": "string" }
+      }
+    },
+    "expectations": { "type": "object", "description": "Optional QA expectations (viewports, text/style tolerances, interactions)." },
+    "styleGaps": { "type": "array", "items": { "type": "object" } }
+  },
+  "additionalProperties": true
+}

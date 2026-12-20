@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leo UI Kit Demo Fixture</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Georgia, serif; color: #1f1f27; background: #fff; }
+    .container { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
+    header.announcement { background: #1f1f27; color: #fff; font-family: Arial, sans-serif; font-size: 13px; padding: 8px 0; }
+    section.hero { background: linear-gradient(120deg, #e9eef2, #f7f1ea); padding: 96px 0; }
+    section.hero h1 { font-size: 56px; line-height: 1.1; margin: 0 0 16px; max-width: 720px; }
+    section.hero p { font-family: Arial, sans-serif; font-size: 16px; line-height: 1.5; color: #515167; max-width: 520px; }
+    .hero-actions { display: flex; gap: 12px; margin-top: 24px; }
+    .btn { display: inline-block; padding: 12px 24px; border-radius: 30px; background: #1f1f27; color: #fff; text-decoration: none; font-family: Arial, sans-serif; font-size: 14px; }
+    .btn.light { background: #fff; color: #1f1f27; border: 1px solid #dadbe0; }
+    section.featured { padding: 72px 0; background: #fff; }
+    section.featured h2 { font-size: 32px; margin: 0 0 24px; }
+    .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; }
+    .card { border: 1px solid #eee; border-radius: 8px; padding: 12px; }
+    .card img { width: 100%; display: block; border-radius: 4px; }
+    .card h3 { font-size: 18px; margin: 12px 0 6px; }
+    .card .price { font-family: Arial, sans-serif; font-size: 14px; color: #515167; }
+    footer.footer { background: #eff0f2; padding: 48px 0; font-family: Arial, sans-serif; font-size: 14px; color: #515167; }
+    @media (max-width: 1024px) {
+      .grid { grid-template-columns: repeat(2, 1fr); }
+      section.hero h1 { font-size: 44px; }
+    }
+    @media (max-width: 600px) {
+      .grid { grid-template-columns: 1fr; }
+      section.hero { padding: 56px 0; }
+      section.hero h1 { font-size: 34px; }
+      .hero-actions { flex-direction: column; align-items: flex-start; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shopify-section">
+    <header class="announcement">
+      <div class="container">Free shipping for orders over $100</div>
+    </header>
+  </div>
+  <main>
+    <div class="shopify-section">
+      <section class="hero">
+        <div class="container">
+          <p class="eyebrow">New season</p>
+          <h1>Winter Collection 2024</h1>
+          <p>Discover our new arrivals with clean silhouettes and warm layers.</p>
+          <div class="hero-actions">
+            <a class="btn" href="/collections/all">Shop now</a>
+            <a class="btn light" href="/pages/about">Our story</a>
+          </div>
+        </div>
+      </section>
+    </div>
+    <div class="shopify-section">
+      <section class="featured">
+        <div class="container">
+          <h2>Featured products</h2>
+          <div class="grid">
+            <article class="card"><img alt="Product 1" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='500'%3E%3Crect width='400' height='500' fill='%23d9dee4'/%3E%3C/svg%3E"><h3>Wool Coat</h3><div class="price">$129.00</div></article>
+            <article class="card"><img alt="Product 2" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='500'%3E%3Crect width='400' height='500' fill='%23e4ddd9'/%3E%3C/svg%3E"><h3>Knit Sweater</h3><div class="price">$89.00</div></article>
+            <article class="card"><img alt="Product 3" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='500'%3E%3Crect width='400' height='500' fill='%23d9e3d9'/%3E%3C/svg%3E"><h3>Leather Boots</h3><div class="price">$149.00</div></article>
+            <article class="card"><img alt="Product 4" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='500'%3E%3Crect width='400' height='500' fill='%23e5e0ef'/%3E%3C/svg%3E"><h3>Canvas Bag</h3><div class="price">$59.00</div></article>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <footer class="footer">
+    <div class="container">© 2026 Demo Store. All rights reserved.</div>
+  </footer>
+</body>
+</html>
