@@ -25,7 +25,14 @@ test('normalizeConfig resolves project-relative paths and policies', () => {
     docsDir: 'docs/ai-theme',
     workspaceDir: 'tmp/work',
     tools: { php: '/usr/bin/php', browser: '/usr/bin/chromium' },
-    assets: { scssEntry: 'themes/demo_theme/front.scss', outputCss: 'themes/demo_theme/front.css' },
+    assets: {
+      scssEntry: 'themes/demo_theme/front.scss',
+      outputCss: 'themes/demo_theme/front.css',
+      fontsScss: 'themes/demo_theme/_dev/css/partials/_fonts.scss',
+      baseVariablesScss: 'themes/demo_theme/_dev/css/_base_variables.scss',
+      themeScssEntry: 'themes/demo_theme/_dev/css/theme.scss',
+      themeOutputCss: 'themes/demo_theme/assets/css/theme.css',
+    },
     media: { stagingDir: 'tmp/stage' },
   };
   fs.writeFileSync(configFile, JSON.stringify(raw));
@@ -37,6 +44,10 @@ test('normalizeConfig resolves project-relative paths and policies', () => {
   assert.equal(config.paths.scssEntry, path.join(dir, 'themes', 'demo_theme', 'front.scss'));
   assert.equal(config.paths.profileScssEntry, path.join(dir, 'themes', 'demo_theme', 'profiles', '{profileKey}.scss'));
   assert.equal(config.paths.profileOutputCss, path.join(dir, 'themes', 'demo_theme', 'profiles', '{profileKey}.css'));
+  assert.equal(config.paths.fontsScss, path.join(dir, 'themes', 'demo_theme', '_dev', 'css', 'partials', '_fonts.scss'));
+  assert.equal(config.paths.baseVariablesScss, path.join(dir, 'themes', 'demo_theme', '_dev', 'css', '_base_variables.scss'));
+  assert.equal(config.paths.themeScssEntry, path.join(dir, 'themes', 'demo_theme', '_dev', 'css', 'theme.scss'));
+  assert.equal(config.paths.themeOutputCss, path.join(dir, 'themes', 'demo_theme', 'assets', 'css', 'theme.css'));
   assert.equal(config.policies.singleSectionPerTurn, true);
   assert.equal(config.policies.defaultLanguageOnly, true);
   assert.equal(config.policies.productSource, 'c');

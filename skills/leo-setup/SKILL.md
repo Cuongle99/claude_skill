@@ -36,6 +36,21 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` and `${CLAUDE_PLUGIN_ROOT}/r
 - If `docsDir` is absent, the plugin still works with generic references but project-specific rules keep priority; state that limitation.
 - Document any project-specific build caveat for the skills (e.g. asset command verified/not verified).
 
+## Theme fonts & `:root` variables (before building sections)
+
+Before building the first section on a new theme (or when starter fonts/colors are still in place), follow contract Gate 13:
+
+1. Inspect the design source (demo site or Figma) for loaded font families/weights/widths (including variable `wdth` axes) and `:root` design tokens (colors, headings/links/text/price, buttons + hover, product card/price/old-price/button/badge colors, block colors). If a demo site is password-gated, ask the user to unlock it in the browser pane — never bypass the gate.
+2. Update `config.paths.fontsScss` (`themes/<theme>/_dev/css/partials/_fonts.scss`):
+   - Declare CSS `@font-face` rules pointing to **Google Fonts** (`https://fonts.google.com/` / `fonts.gstatic.com`), not hotlinked demo CDN font files (e.g. Shopify CDN).
+   - Match narrow/condensed display fonts with the matching variable width axis (e.g. `Mona Sans` `wdth=75` for `'Mona-Sans'` weights `500–900` vs `wdth=100` for `'Mona Sans'` body).
+   - Keep required unicode subsets (`vietnamese`, `latin-ext`, `latin`), `font-display: swap`, and existing icon fonts (`Material Icons`). Verify each `.woff2` URL returns HTTP 200.
+   - Flag any stale `@import` in `theme.scss` (e.g. leftover `Manrope`) and confirm with the user before removing it.
+3. Update `config.paths.baseVariablesScss` (`themes/<theme>/_dev/css/_base_variables.scss`):
+   - Keep existing `:root` variable names and update values to match the design source (font families, `--theme-color-default`, `--headings-color`, `--link-color*`, `--text-color`, `--price-color`, `--btn-*`, `--product-*`, badge colors, `--block-*`).
+   - Add missing variables only when theme SCSS already references them (e.g. `--theme-color-secondary`).
+4. Compile `config.paths.themeScssEntry` (`themes/<theme>/_dev/css/theme.scss`) → `config.paths.themeOutputCss` (`themes/<theme>/assets/css/theme.css`) using the theme's SCSS compiler (never hand-edit `theme.css`; stay inside `config.paths.themeDir`). Confirm zero Sass errors and verify in the browser that `document.fonts` loads the expected faces and rendered widths match the demo.
+
 ## Output
 
-A short summary: config path, checked facts, unresolved warnings, and next command (`runtime snapshot` / `leo-preflight`). Do not start converting a design in this skill.
+A short summary: config path, checked facts, fonts/`:root` setup status (if run), unresolved warnings, and next command (`runtime snapshot` / `leo-preflight`). Do not start converting a design in this skill.

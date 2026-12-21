@@ -13,7 +13,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md`, `${CLAUDE_PLUGIN_ROOT}/refe
 ## Only when truly needed
 
 1. Look up the real control first: `widgets schema --types <type>` and, if needed, the widget/element source `_register_controls()`/render. Check base, responsive (`_tablet`/`_mobile`), hover and state controls — including Section background/overlay/border/shape/typography and Column/Advanced controls. If a control can produce the property, use it in the blueprint instead; do not add SCSS.
-2. Do not use SCSS to mask wrong configuration, a font that failed to load, or a selector that is simply in the wrong place. Fix the config/font/selector first.
+2. Do not use SCSS to mask wrong configuration, a font that failed to load, or a selector that is simply in the wrong place. Fix the config/font/selector first. When an element must use the display/narrow font instead of `body`'s `--font-family-base`, explicitly set `font-family: var(--font-family-heading);` (or the matching `--font-family-*` var from `_base_variables.scss`) — never assume it inherits.
 3. Record the gap in `blueprint.styleGaps`: `{ "class": "<meaningful-class>", "target": "section|column|widget-id", "reason": "control X does not expose ...", "scssPlan": "..." }`.
 
 ## Class and setting

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 — 2026-12-21
+
+Theme fonts and `:root` variables setup before building sections.
+
+- New contract **Gate 13**: before building sections on a new theme, inspect the design source (demo site or Figma) for fonts and `:root` design tokens, configure `_fonts.scss` using CSS `@font-face` from **Google Fonts** (`fonts.gstatic.com`, checking variable axes such as `wdth` for narrow/condensed display fonts, keeping `vietnamese`/`latin-ext`/`latin` subsets and `font-display: swap`, verifying HTTP 200), update `_base_variables.scss` `:root` variables (keeping existing names intact; adding missing variables only when referenced by theme SCSS such as `--theme-color-secondary`), and recompile `theme.scss` → `theme.css` inside `config.paths.themeDir`.
+- Auto-detected optional config fields in `scripts/lib/config.mjs`, `scripts/commands/setup.mjs` and `references/schemas/config.schema.json`: `assets.fontsScss`, `assets.baseVariablesScss`, `assets.themeScssEntry`, `assets.themeOutputCss` (checked in `setup detect` and validated inside the selected theme in `setup doctor`).
+- Updated `skills/leo-setup`, `skills/leo-convert`, `skills/leo-design-spec`, `skills/leo-style-fallback` (explicit `font-family: var(--font-family-heading)` reminder so narrow/display elements do not silently inherit `body`'s `--font-family-base`), plus `references/contract.md`, `references/workflow-state.md`, `references/cli.md` and `README.md`.
+- Extended `tests/config.test.mjs` for theme font/variable path normalization.
+
 ## 0.4.0 — 2026-12-21
 
 Usable in Codex CLI and Antigravity in addition to Claude Code.

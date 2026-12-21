@@ -41,6 +41,10 @@
         "outputCss": { "type": "string" },
         "profileScssEntry": { "type": "string", "description": "Per-profile SCSS template with {profileKey}, e.g. themes/<theme>/_dev/css/modules/leoelements/views/css/profiles/{profileKey}.scss. Defaults to profiles/{profileKey}.scss beside assets.scssEntry." },
         "profileOutputCss": { "type": "string", "description": "Per-profile compiled CSS template with {profileKey}, e.g. themes/<theme>/assets/css/modules/leoelements/views/css/profiles/{profileKey}.css. Defaults to profiles/{profileKey}.css beside assets.outputCss." },
+        "fontsScss": { "type": ["string", "null"], "description": "Theme font-face partial, e.g. themes/<theme>/_dev/css/partials/_fonts.scss." },
+        "baseVariablesScss": { "type": ["string", "null"], "description": "Theme :root variables partial, e.g. themes/<theme>/_dev/css/_base_variables.scss." },
+        "themeScssEntry": { "type": ["string", "null"], "description": "Theme main SCSS entry, e.g. themes/<theme>/_dev/css/theme.scss." },
+        "themeOutputCss": { "type": ["string", "null"], "description": "Theme compiled CSS output, e.g. themes/<theme>/assets/css/theme.css." },
         "profileBuild": {
           "type": "object",
           "description": "Optional build command for profile SCSS files; args/command may use {scss}, {css}, {profileKey} tokens (relative to project root). When omitted, assets.build is used with scssEntry/outputCss swapped for the profile paths.",

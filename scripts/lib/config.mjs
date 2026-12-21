@@ -49,6 +49,10 @@ export function normalizeConfig(raw, configPath) {
   const theme = raw.theme || 'vt_aceno';
   const scssEntry = raw.assets?.scssEntry ? resolveMaybeRelative(root, raw.assets.scssEntry) : null;
   const outputCss = raw.assets?.outputCss ? resolveMaybeRelative(root, raw.assets.outputCss) : null;
+  const fontsScss = raw.assets?.fontsScss ? resolveMaybeRelative(root, raw.assets.fontsScss) : null;
+  const baseVariablesScss = raw.assets?.baseVariablesScss ? resolveMaybeRelative(root, raw.assets.baseVariablesScss) : null;
+  const themeScssEntry = raw.assets?.themeScssEntry ? resolveMaybeRelative(root, raw.assets.themeScssEntry) : null;
+  const themeOutputCss = raw.assets?.themeOutputCss ? resolveMaybeRelative(root, raw.assets.themeOutputCss) : null;
   const paths = {
     root,
     configPath,
@@ -59,6 +63,10 @@ export function normalizeConfig(raw, configPath) {
     mediaStagingDir: resolveMaybeRelative(root, raw.media?.stagingDir || 'tmp/homepage-images'),
     scssEntry,
     outputCss,
+    fontsScss,
+    baseVariablesScss,
+    themeScssEntry,
+    themeOutputCss,
     profileScssEntry: raw.assets?.profileScssEntry
       ? resolveMaybeRelative(root, raw.assets.profileScssEntry)
       : scssEntry
@@ -243,11 +251,19 @@ export function detectAssets(root, theme) {
   const outRel = path.join(outDir, 'front.css');
   const profileScssRel = path.join(scssDir, 'profiles', '{profileKey}.scss');
   const profileOutRel = path.join(outDir, 'profiles', '{profileKey}.css');
+  const fontsScssRel = path.join(themeRoot, '_dev', 'css', 'partials', '_fonts.scss');
+  const baseVariablesScssRel = path.join(themeRoot, '_dev', 'css', '_base_variables.scss');
+  const themeScssRel = path.join(themeRoot, '_dev', 'css', 'theme.scss');
+  const themeOutRel = path.join(themeRoot, 'assets', 'css', 'theme.css');
   const result = {
     scssEntry: pathExists(scssRel) ? toPosix(path.relative(root, scssRel)) : null,
     outputCss: pathExists(outRel) ? toPosix(path.relative(root, outRel)) : null,
     profileScssEntry: pathExists(path.join(scssDir, 'profiles')) ? toPosix(path.relative(root, profileScssRel)) : null,
     profileOutputCss: pathExists(path.join(outDir, 'profiles')) ? toPosix(path.relative(root, profileOutRel)) : null,
+    fontsScss: pathExists(fontsScssRel) ? toPosix(path.relative(root, fontsScssRel)) : null,
+    baseVariablesScss: pathExists(baseVariablesScssRel) ? toPosix(path.relative(root, baseVariablesScssRel)) : null,
+    themeScssEntry: pathExists(themeScssRel) ? toPosix(path.relative(root, themeScssRel)) : null,
+    themeOutputCss: pathExists(themeOutRel) ? toPosix(path.relative(root, themeOutRel)) : null,
     build: null,
   };
   if (result.scssEntry) {
@@ -329,6 +345,10 @@ export function configSummary(config) {
     outputCss: config.paths.outputCss,
     profileScssEntry: config.paths.profileScssEntry,
     profileOutputCss: config.paths.profileOutputCss,
+    fontsScss: config.paths.fontsScss,
+    baseVariablesScss: config.paths.baseVariablesScss,
+    themeScssEntry: config.paths.themeScssEntry,
+    themeOutputCss: config.paths.themeOutputCss,
     php: config.tools?.php,
     browser: config.tools?.browser,
     browserMode: config.tools?.browserMode,

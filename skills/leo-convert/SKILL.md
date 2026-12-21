@@ -34,7 +34,7 @@ Use `node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" ...` (PowerShell: `node "$env:CL
 
 Use these skills in sequence; read their `SKILL.md` if Skill invocation is unavailable:
 
-1. **leo-setup** — only when config/doctor is missing/broken. It writes `.leo-ui-kit.json` only after user confirmation.
+1. **leo-setup** — only when config/doctor is missing/broken, or before the first section on a new theme to configure fonts (`_fonts.scss`, Google Fonts `@font-face`) and `:root` variables (`_base_variables.scss`) compiled via `theme.scss` → `theme.css` (contract Gate 13). Writes `.leo-ui-kit.json` only after user confirmation.
 2. **leo-preflight** — `runtime snapshot --run <run-id>` (or `--out`) when starting a run or before writing; `runtime verify --run <run-id>` before applying after time has passed. Confirms profile/hook/content, default language, modules, widget registry, templates, menu/slideshow/blog. Read-only.
 3. **leo-design-spec** — for the given source:
    - Demo site: capture the baseline (`reference capture`) and analyze it; no hotlinked assets.

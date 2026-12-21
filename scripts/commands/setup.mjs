@@ -77,6 +77,10 @@ function detectionReport(start, flags) {
     { name: 'compiled front.css', ok: Boolean(assets.outputCss), detail: assets.outputCss || 'not found' },
     { name: 'profile SCSS template', ok: Boolean(assets.profileScssEntry), detail: assets.profileScssEntry || 'not found (per-profile SCSS dir missing)' },
     { name: 'profile compiled CSS dir', ok: Boolean(assets.profileOutputCss), detail: assets.profileOutputCss || 'not found' },
+    { name: 'theme _fonts.scss', ok: Boolean(assets.fontsScss), detail: assets.fontsScss || 'not found' },
+    { name: 'theme _base_variables.scss', ok: Boolean(assets.baseVariablesScss), detail: assets.baseVariablesScss || 'not found' },
+    { name: 'theme SCSS entry', ok: Boolean(assets.themeScssEntry), detail: assets.themeScssEntry || 'not found' },
+    { name: 'theme compiled CSS', ok: Boolean(assets.themeOutputCss), detail: assets.themeOutputCss || 'not found' },
     { name: 'project docs', ok: Boolean(docsDir), detail: docsDir || 'none (generic references only)' },
   ];
   return { detection, config, checks };
@@ -193,6 +197,16 @@ export function runSetup(positionals, flags, context) {
       config.paths.profileScssEntry ? toPosix(path.dirname(config.paths.profileScssEntry)) : 'not configured',
       'warn',
     );
+    for (const [label, target] of [
+      ['theme _fonts.scss', config.paths.fontsScss],
+      ['theme _base_variables.scss', config.paths.baseVariablesScss],
+      ['theme SCSS entry', config.paths.themeScssEntry],
+      ['theme compiled CSS', config.paths.themeOutputCss],
+    ]) {
+      if (!target) continue;
+      add(`${label} inside selected theme`, isPathInside(config.paths.themeDir, target), `${toPosix(target)} (theme: ${toPosix(config.paths.themeDir)})`);
+      add(label, pathExists(target), toPosix(target), 'warn');
+    }
     const buildCommand = config.assets?.build?.command
       ? [config.assets.build.command, ...(config.assets.build.args || [])].join(' ')
       : null;
