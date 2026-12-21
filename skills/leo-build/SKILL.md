@@ -27,6 +27,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md`, `${CLAUDE_PLUGIN_ROOT}/refe
    - New homepage media: entries are published and verified public URLs (`media verify --url ...` or manifest entries `status=published` with verification); no staging/local/demo URLs in settings.
    - Module data: group randkeys/IDs exist in runtime (`modules inspect`/snapshot); if new data is needed, run **leo-module-data** first.
    - SCSS gaps are listed with class names; the class is already present in the relevant `css_classes`/`_css_classes` setting so SCSS can target it after apply. Do not put inline CSS in the section.
+   - File scope: every shop file edit during this build (SCSS, theme assets, `.tpl` override) stays inside the selected theme directory (`config.paths.themeDir` = `themes/<theme>/`) — contract Gate 11. Never edit module/core/other-theme files. A `.tpl` edit is allowed only as a user-approved theme override when the selected theme lacks that template and it is truly necessary (Gate 12); record its path and reason.
 5. Save a fresh runtime snapshot into the run (`runtime snapshot --run <run-id>`) and ensure the blueprint's `baseContentHash` matches it. If the blueprint was edited (e.g., adding a class or fixing a control), validation must be re-run.
 
 ## Apply (single section only)
@@ -41,7 +42,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md`, `${CLAUDE_PLUGIN_ROOT}/refe
    node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" section apply --plan "<run-dir>/blueprint.json" --run <run-id> --apply
    ```
    The script creates a backup (`<run-dir>/backups/content-*.json`), creates a revision of the previous content, saves the new JSON for the target `id_lang` via `LeoElementsContentsModel`, verifies read-back and that **other language rows/languages are unchanged**, clears content CSS/Smarty/PrestaShop caches, and records `apply-result.json`. Never call raw SQL or edit XML/sample files. If apply fails, report the error verbatim and stop (do not retry blind; the backup path is in the error/output when available).
-3. **Style fallback** (only when the blueprint has SCSS gaps or a control genuinely cannot express a required property): invoke **leo-style-fallback** now. It edits the configured SCSS entry, builds assets with `assets build --selector .<class>` and verifies compiled CSS. If no gap, do not touch SCSS/build.
+3. **Style fallback** (only when the blueprint has SCSS gaps or a control genuinely cannot express a required property): invoke **leo-style-fallback** now. It edits the configured SCSS entry (must resolve inside the selected theme), builds assets with `assets build --selector .<class>` and verifies compiled CSS. If no gap, do not touch SCSS/build. Do not edit `.tpl` files here; a user-approved theme override (Gate 12) stays inside the selected theme and is recorded in the result.
 4. **Record state**: `state set --run <run-id> --slug <slug> --hook <hook> --status built --source-type <type>`. Do not report the section as done and do not call `state approve`; **leo-qa** must run next.
 
 ## Feedback / replace flow
@@ -52,4 +53,4 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md`, `${CLAUDE_PLUGIN_ROOT}/refe
 
 ## Result to return
 
-Include: target (profile/hook/content/lang/shop), mode, section id, before/after counts & changed indexes, hashes, backup path, revision id, verification facts (other languages unchanged), asset-build result if any, files touched, state now `built`. Confirm what was verified vs not (no QA yet). The orchestrator will run QA and write the final handoff.
+Include: target (profile/hook/content/lang/shop), mode, section id, before/after counts & changed indexes, hashes, backup path, revision id, verification facts (other languages unchanged), asset-build result if any, files touched (all inside the selected theme directory, plus workspace artifacts; `.tpl` override path + reason if any), state now `built`. Confirm what was verified vs not (no QA yet). The orchestrator will run QA and write the final handoff.

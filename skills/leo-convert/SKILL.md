@@ -50,6 +50,7 @@ Use these skills in sequence; read their `SKILL.md` if Skill invocation is unava
 - New homepage images/videos: explain staging + Shopify Files upload and get explicit confirmation before `media publish --apply` (**leo-media**); verify public URLs; never hotlink the demo or use local/theme paths.
 - New menu/slideshow data: show `modules inspect` + plan and confirm before `modules apply --apply` (**leo-module-data**); real randkeys/IDs only; blog content is not fabricated.
 - Conflicting Figma/demo sources or ambiguous scope/hook: ask which source governs.
+- Template (`.tpl`) change: if no control/widget/existing theme template can produce the required markup and an override seems unavoidable, explain why and ask before adding it; only override a missing template into the selected theme's override path (contract Gate 12), never edit module `.tpl`.
 - Any need to change profile, hook, language or another section: stop and ask; not part of the normal flow.
 
 Use AskUserQuestion when available for genuine choices; otherwise ask a concise numbered question. Do not block on decisions that are already settled in the blueprint/user message. Keep asking only for what cannot be inferred.
@@ -60,7 +61,9 @@ Use AskUserQuestion when available for genuine choices; otherwise ask a concise 
 - Exactly one section per build turn; no other section or order changes. Feedback stays on the current section until the user explicitly approves moving on.
 - Re-open the exact source immediately before any build/fix.
 - Live Edit controls first; SCSS only for verified gaps, scoped under a dedicated class; build asset with the toolkit.
-- No raw SQL, no sample XML edits, no core/widget PHP changes, no inline CSS/HTML styles, no fake purchase markup.
+- Only edit files inside the selected theme folder (`config.paths.themeDir`, `themes/<theme>/`); plugin artifacts stay in the workspace. Never edit module/core/other-theme files.
+- Avoid `.tpl` edits: only override a template the selected theme lacks into its override path inside the theme (never the module copy or another theme), only when truly necessary and after user confirmation (contract Gate 12).
+- No raw SQL, no sample XML edits, no core/widget PHP or module `.tpl` edits, no inline CSS/HTML styles, no fake purchase markup.
 - No tokens, cookies, credentials or admin URLs with tokens in files/logs/reports.
 - QA PASS is not user approval. Never claim pixel parity while differences remain.
 

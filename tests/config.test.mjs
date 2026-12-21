@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { normalizeConfig, loadConfig } from '../scripts/lib/config.mjs';
+import { isPathInside } from '../scripts/lib/util.mjs';
 import { probeImageDimensions, sanitizeStagingName } from '../scripts/lib/media.mjs';
 
 function pngHeader(width, height) {
@@ -38,9 +39,24 @@ test('normalizeConfig resolves project-relative paths and policies', () => {
   assert.equal(config.policies.defaultLanguageOnly, true);
   assert.equal(config.policies.productSource, 'c');
   assert.equal(config.policies.forbidProductTemplateDefault, true);
+  assert.equal(config.policies.themeScopedEdits, true);
+  assert.equal(config.policies.tplOverrideInThemeOnly, true);
   const loaded = loadConfig({ configPath: configFile });
   assert.equal(loaded.theme, 'demo_theme');
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('isPathInside keeps file edits inside the selected theme directory', () => {
+  const themeDir = path.join('shop', 'themes', 'demo_theme');
+  assert.equal(isPathInside(themeDir, path.join(themeDir, '_dev', 'front.scss')), true);
+  assert.equal(isPathInside(themeDir, path.join(themeDir, 'modules', 'leoelements', 'views', 'templates', 'card.tpl')), true);
+  assert.equal(isPathInside(themeDir, path.join(themeDir, '..', 'demo_theme_old', 'front.scss')), false);
+  assert.equal(isPathInside(themeDir, path.join('shop', 'modules', 'leoelements', 'front.scss')), false);
+  assert.equal(isPathInside(themeDir, path.join(themeDir, '..', '..', 'override', 'x.tpl')), false);
+  assert.equal(isPathInside(themeDir, null), false);
+  if (process.platform === 'win32') {
+    assert.equal(isPathInside('C:\\Shop\\themes\\demo_theme', 'c:\\shop\\themes\\demo_theme\\_dev\\front.scss'), true);
+  }
 });
 
 test('image dimension probe handles PNG headers and staging names are safe', () => {

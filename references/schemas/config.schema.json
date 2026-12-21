@@ -56,6 +56,14 @@
         "viewports": { "type": "object" },
         "tolerance": { "type": "object" }
       }
+    },
+    "policies": {
+      "type": "object",
+      "description": "Policy flags. themeScopedEdits: all shop file edits stay inside config.paths.themeDir; tplOverrideInThemeOnly: .tpl edits only as user-approved overrides inside the selected theme. Both default to true and describe the conversion contract; they are not a bypass switch.",
+      "properties": {
+        "themeScopedEdits": { "type": "boolean", "default": true },
+        "tplOverrideInThemeOnly": { "type": "boolean", "default": true }
+      }
     }
   },
   "additionalProperties": true

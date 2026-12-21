@@ -17,6 +17,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` and `${CLAUDE_PLUGIN_ROOT}/r
    It finds the PrestaShop root, reads shop/theme/base URL/language through the CLI bootstrap, and checks PHP, Node, browser, theme directory, SCSS entry/compiled CSS and docs. If detection fails, report exactly which check failed; ask the user for the missing path/command rather than guessing. Optional overrides: `--php`, `--browser`, `--base-url`, `--theme`, `--docs-dir`, `--asset-command`.
 2. Show the user the proposed config facts: shop root, shop id, theme, base URL, preview URL template, docs dir, workspace/staging dirs, PHP/Node/browser binaries, SCSS entry/output, build command, media destination. Confirm anything uncertain:
    - base URL must be the frontend URL the shop actually serves (do not assume from folders);
+   - SCSS entry and compiled CSS output must resolve inside the selected theme directory (`themes/<theme>/`, `config.paths.themeDir`) — file edits are only allowed inside the selected theme (contract Gate 11);
    - asset build command must compile the configured SCSS entry into the configured output CSS — run `assets build --dry-run` to show it; if the project has a different pipeline, ask for the correct command (or env `LEO_ASSET_BUILD_COMMAND`) and pass `--asset-command`;
    - media provider/admin URL: keep the project policy; do not invent an upload destination.
 3. Only after the user confirms, write the config:
@@ -28,7 +29,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` and `${CLAUDE_PLUGIN_ROOT}/r
 
 ## Doctor / repair
 
-- Run `node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" setup doctor`. Report errors/warnings verbatim (theme mismatch, base URL mismatch, missing docs/SCSS/build, browser not found, module disabled, PHP failure).
+- Run `node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" setup doctor`. Report errors/warnings verbatim (theme mismatch, base URL mismatch, missing docs/SCSS/build, SCSS/output outside the selected theme, browser not found, module disabled, PHP failure). An SCSS entry or compiled CSS path outside the selected theme directory is an error (`assets build` refuses it): fix the config paths to point inside `themes/<theme>/`, never point the build at module or another-theme files.
 - Fix only by updating config values the user confirms (edit `.leo-ui-kit.json` accordingly, or re-run `setup init --force` with corrected override flags). Do not silently guess paths or switch the active profile/theme. For missing browser/PHP, ask the user to install or provide a path.
 - If `docsDir` is absent, the plugin still works with generic references but project-specific rules keep priority; state that limitation.
 - Document any project-specific build caveat for the skills (e.g. asset command verified/not verified).

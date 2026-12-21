@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0 — 2026-12-21
+
+Theme-scoped edit policy and `.tpl` override guard.
+
+- New contract hard gates: Gate 11 — every shop file edit during a conversion must stay inside the selected theme directory (`config.paths.themeDir` = `themes/<theme>/`); never edit module/core/admin/other-theme files or built CSS by hand. Gate 12 — avoid `.tpl` edits; only override a template the selected theme lacks into its override path inside the theme, only when truly necessary, with user confirmation and a recorded reason; never edit module `.tpl` files.
+- `assets build` now refuses `assets.scssEntry`/`assets.outputCss` that resolve outside the selected theme directory; `setup doctor` reports them as errors.
+- New config policy flags `policies.themeScopedEdits` and `policies.tplOverrideInThemeOnly` (default `true`) with schema/docs.
+- Updated skills (`leo-convert`, `leo-build`, `leo-style-fallback`, `leo-blueprint`, `leo-setup`) and references (`contract.md`, `workflow-state.md`, `cli.md`, handoff template) to apply the rules.
+- Tests for path containment helper, policy defaults and the `assets build` theme-scope guard.
+
 ## 0.1.0 — 2026-12-20
 
 Initial plugin release.

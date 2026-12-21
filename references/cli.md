@@ -68,7 +68,7 @@ Blueprint required shape (see `schemas/blueprint.schema.json`):
 
 ## Assets, products, media, modules, docs
 
-- `assets build [--dry-run] [--selector .class] [--run <run-id>] [--out <file>]` — run the configured build command, report hash/mtime, verify a selector exists in compiled CSS. Never edit built CSS by hand.
+- `assets build [--dry-run] [--selector .class] [--run <run-id>] [--out <file>]` — run the configured build command, report hash/mtime, verify a selector exists in compiled CSS. Never edit built CSS by hand. Refuses `scssEntry`/`outputCss` that resolve outside the selected theme directory (`config.paths.themeDir`, contract Gate 11).
 - `products list` — real templates for this shop (record, theme `.tpl`, shop active flag, usage). Never auto-select.
 - `products verify --key <plist_key>` — verify record + theme/module file.
 - `products create --plan <template-plan.json>` — dry-run; add `--apply` only after user approved the template plan. Plan: `{ "plist_key": "plist...", "name": "...", "class": "...", "params": { "gridLeft": [], "gridRight": [] } }`. Fragment names are validated against theme/module files first.
@@ -82,4 +82,6 @@ Blueprint required shape (see `schemas/blueprint.schema.json`):
 - `docs audit` — checks relative links, stale old theme name and likely secrets; exit 2 on issues.
 - `docs regen [--dry-run]` — run the project's `generate-widget-reference.mjs` after widget behavior changes.
 
-Project config `.leo-ui-kit.json` fields: `shopRoot`, `shopId`, `theme`, `baseUrl`, `previewUrlTemplate`, `docsDir`, `workspaceDir`, `media.{provider,stagingDir,adminUrl}`, `tools.{php,node,browser,browserMode,cdpPort,browserProfileDir}`, `assets.{scssEntry,outputCss,build}`, `qa.{viewports,tolerance}`. Never put secrets, cookies or tokens in it.
+Project config `.leo-ui-kit.json` fields: `shopRoot`, `shopId`, `theme`, `baseUrl`, `previewUrlTemplate`, `docsDir`, `workspaceDir`, `media.{provider,stagingDir,adminUrl}`, `tools.{php,node,browser,browserMode,cdpPort,browserProfileDir}`, `assets.{scssEntry,outputCss,build}`, `qa.{viewports,tolerance}`, `policies.{themeScopedEdits,tplOverrideInThemeOnly}` (default `true`; documented policy flags — never put secrets, cookies or tokens in it).
+
+Path policy (contract Gates 11–12): all shop file edits stay inside the selected theme directory (`themes/<theme>/`, `config.paths.themeDir`); never edit modules, core, admin, other themes or built CSS by hand. `.tpl` edits are a last resort: only override a missing template into the selected theme's override path, only when truly necessary, with user confirmation.

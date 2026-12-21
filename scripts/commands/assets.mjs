@@ -1,7 +1,22 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig, workspacePaths } from '../lib/config.mjs';
-import { ensureDir, flagValue, isFlagOn, pathExists, runCommand, sha256, writeJson } from '../lib/util.mjs';
+import { ensureDir, flagValue, isFlagOn, isPathInside, pathExists, runCommand, sha256, writeJson } from '../lib/util.mjs';
+
+function assertThemeScopedAssets(config) {
+  const themeDir = config.paths.themeDir;
+  const targets = [
+    ['assets.scssEntry (SCSS entry)', config.paths.scssEntry],
+    ['assets.outputCss (compiled CSS)', config.paths.outputCss],
+  ];
+  for (const [label, target] of targets) {
+    if (target && !isPathInside(themeDir, target)) {
+      throw new Error(
+        `${label} resolves outside the selected theme directory (${themeDir}): ${target}. Shop file edits must stay inside the selected theme (contract Gate 11). Point assets.scssEntry/assets.outputCss at files inside themes/<theme>/.`,
+      );
+    }
+  }
+}
 
 function buildSpec(config) {
   const build = config.assets?.build;
@@ -21,6 +36,7 @@ export async function assetsCommand(positionals, flags, context) {
   const start = context.startDir || process.cwd();
   const config = loadConfig({ configPath: flagValue(flags, 'config', null), start, required: true });
   if (action !== 'build' && action !== 'verify') throw new Error(`Unknown assets action "${action}". Use: assets build [--verify] [--selector <css-selector>].`);
+  assertThemeScopedAssets(config);
   const spec = buildSpec(config);
   const outputCss = config.paths.outputCss;
   const beforeHash = outputCss && pathExists(outputCss) ? sha256(fs.readFileSync(outputCss)) : null;

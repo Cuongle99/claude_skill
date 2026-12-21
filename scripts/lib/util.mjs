@@ -88,6 +88,16 @@ export function relativeTo(root, target) {
   return toPosix(path.relative(root, target) || '.');
 }
 
+export function isPathInside(parent, child) {
+  if (!parent || !child) return false;
+  const normalize = (value) => {
+    const resolved = path.resolve(value);
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  };
+  const rel = path.relative(normalize(parent), normalize(child));
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
 export function asArray(value) {
   if (value === undefined || value === null) return [];
   return Array.isArray(value) ? value : [value];

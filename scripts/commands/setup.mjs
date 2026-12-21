@@ -19,9 +19,11 @@ import {
   ensureDir,
   flagValue,
   isFlagOn,
+  isPathInside,
   pathExists,
   readJson,
   runCommand,
+  toPosix,
   writeJson,
 } from '../lib/util.mjs';
 
@@ -155,6 +157,20 @@ export function runSetup(positionals, flags, context) {
     add('docs directory', Boolean(config.paths.docsDir && pathExists(config.paths.docsDir)), config.paths.docsDir || 'not configured', 'warn');
     add('SCSS entry', Boolean(config.paths.scssEntry && pathExists(config.paths.scssEntry)), config.paths.scssEntry || 'not configured', 'warn');
     add('compiled front.css', Boolean(config.paths.outputCss && pathExists(config.paths.outputCss)), config.paths.outputCss || 'not configured', 'warn');
+    add(
+      'SCSS entry inside selected theme',
+      !config.paths.scssEntry || isPathInside(config.paths.themeDir, config.paths.scssEntry),
+      config.paths.scssEntry
+        ? `${toPosix(config.paths.scssEntry)} (theme: ${toPosix(config.paths.themeDir)})`
+        : 'not configured',
+    );
+    add(
+      'compiled CSS inside selected theme',
+      !config.paths.outputCss || isPathInside(config.paths.themeDir, config.paths.outputCss),
+      config.paths.outputCss
+        ? `${toPosix(config.paths.outputCss)} (theme: ${toPosix(config.paths.themeDir)})`
+        : 'not configured',
+    );
     const buildCommand = config.assets?.build?.command
       ? [config.assets.build.command, ...(config.assets.build.args || [])].join(' ')
       : null;

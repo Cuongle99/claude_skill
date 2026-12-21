@@ -25,7 +25,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md`, `${CLAUDE_PLUGIN_ROOT}/refe
 
 ## Edit SCSS at the project entry
 
-7. Resolve the SCSS entry from project config (`config.paths.scssEntry`; run `setup doctor` if missing). In this repo it is the real theme's `_dev/css/modules/leoelements/views/css/front.scss` (or the project's configured entry) — never an old/nonexistent theme path, never a built `.css` file as source. If the project groups styles per profile, follow its docs.
+7. Resolve the SCSS entry from project config (`config.paths.scssEntry`; run `setup doctor` if missing). In this repo it is the real theme's `_dev/css/modules/leoelements/views/css/front.scss` (or the project's configured entry) — never an old/nonexistent theme path, never a built `.css` file as source. **Theme scope (contract Gate 11):** the entry must resolve inside the selected theme directory (`config.paths.themeDir` = `themes/<theme>/`); if it does not, stop and run **leo-setup**/ask the user — never edit SCSS in a module, another theme or outside the selected theme. If the project groups styles per profile, follow its docs.
 8. Edit the SCSS file with the Edit tool (minimal diff). Scope every rule under the dedicated class; use nesting and the project's breakpoints; avoid global selectors/IDs/`!important` unless unavoidable and documented. Example:
    ```scss
    .aceno-home-hero {
@@ -33,7 +33,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md`, `${CLAUDE_PLUGIN_ROOT}/refe
      @media (max-width: 767px) { ... }
    }
    ```
-   Do not put custom CSS in widget HTML, inline `style=` attributes or any other scattered place. Do not edit built CSS/maps.
+   Do not put custom CSS in widget HTML, inline `style=` attributes or any other scattered place. Do not edit built CSS/maps. If the gap can only be solved by changing a `.tpl` template (markup, not CSS), do not edit `.tpl` here: stop and follow contract Gate 12 (explain, ask the user, override only into the selected theme when it lacks that template and it is truly necessary).
 9. Build with the toolkit from the project:
    ```bash
    node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" assets build --selector .<class> --run <run-id>
@@ -43,4 +43,4 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md`, `${CLAUDE_PLUGIN_ROOT}/refe
 
 ## Report
 
-Return: the verified gap (why controls insufficient), class + which setting carries it, SCSS file/diff summary, build command/result (`beforeHash -> afterHash`, selector present), and any visual behavior still needing QA. Do not claim the visual result until QA/browser confirms it; no widget/core PHP changes.
+Return: the verified gap (why controls insufficient), class + which setting carries it, SCSS file/diff summary, build command/result (`beforeHash -> afterHash`, selector present), confirmation that every file touched is inside the selected theme directory (plus workspace artifacts), and any visual behavior still needing QA. Do not claim the visual result until QA/browser confirms it; no widget/core PHP or module `.tpl` changes.

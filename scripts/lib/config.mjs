@@ -80,6 +80,8 @@ export function normalizeConfig(raw, configPath) {
     productCategory: 'home',
     productTemplateKey: 'source_pl',
     forbidProductTemplateDefault: true,
+    themeScopedEdits: true,
+    tplOverrideInThemeOnly: true,
     mediaProvider: raw.media?.provider || 'shopify-files',
     ...(raw.policies || {}),
   };
