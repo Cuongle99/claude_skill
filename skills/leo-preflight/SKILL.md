@@ -23,7 +23,7 @@ This skill **never** writes layouts, profiles, config or module data. If a fix i
 3. Read the output/JSON (`runs/<run-id>/runtime.json`). Report:
    - **shop/theme/version/baseUrl**, **default language id** and whether the selected language is default;
    - **profiles** with desktop/tablet/mobile active flags; the profile you will target (existing only); its **hook → contentKey → contentId** mapping; warnings about mismatched position/profile params;
-   - for the target content: valid JSON, section count, ordered section ids/classes/titles/widget types/column sizes, content hash, and language rows/hashes (verify other languages exist/unchanged);
+   - for the target content: valid JSON, section count, ordered section ids/classes/titles/widget types/column sizes, content hash, and language rows/hashes (verify other languages exist/unchanged); note if a fresh starter hook row is empty (`""`, 0 chars, `INVALID JSON`) so **leo-build** initializes it to `"[]"` via `LeoElementsContentsModel` before validating/appending;
    - **modules** relevant to Leo and their active/version state;
    - **widget registry**: registered count, registry error if any, editable=false widgets (license) — do not rely on files alone;
    - **Product List templates**: `plist_key`, name, theme `.tpl` existence for the real theme, shopActive, usage references;

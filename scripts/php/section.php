@@ -14,7 +14,11 @@ function leo_section_json_encode($value)
 
 function leo_section_json_decode($content)
 {
-    $tree = json_decode((string) $content, true);
+    $str = (string) $content;
+    if ($str === '') {
+        return array();
+    }
+    $tree = json_decode($str, true);
     if (json_last_error() !== JSON_ERROR_NONE) {
         throw new RuntimeException('Content is not valid JSON: ' . json_last_error_msg());
     }
@@ -187,7 +191,6 @@ function leo_section_write($idPost, $idLang, $idShop, $newTree, $backupDir, $met
     if ((string) $post->content !== $oldContent) {
         throw new RuntimeException('Model content no longer matches the checked content; aborting write.');
     }
-    $post->id_lang = (int) $idLang;
     $post->content = $newJson;
     $post->content_autosave = $newJson;
     if (!$post->save()) {

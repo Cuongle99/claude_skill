@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0 — 2026-12-21
+
+PrestaShop 9.2 write fix, empty starter content support, Live Edit-first layout/padding/typography conventions, `LeoBlockCarousel` rules, minimal SCSS audit and demo capture/QA lessons.
+
+- **Bug fix (`scripts/php/section.php`)**: removed redundant `$post->id_lang = (int) $idLang;` assignment that threw `Cannot access protected property LeoElementsContentsModel::$id_lang` on PrestaShop 9.2 (constructor already sets `$idLang`); `leo_section_json_decode()` now treats empty starter content (`""`) as `[]`.
+- **`leo-build` / `leo-preflight`**: documented PS 9.2 `id_lang` protection, empty starter hook content handling (`""` → `[]` via `LeoElementsContentsModel`), and mandatory `_elementor_css_id_lang_<id_lang>` meta cache deletion + Smarty/PrestaShop cache clearing after every save so Live Edit CSS renders immediately.
+- **`leo-blueprint`**: codified Section height & horizontal padding (`left/right: 15px`, `top/bottom` empty) vs Column vertical padding (`top/bottom`, `left/right: 0`), maximizing Live Edit controls before SCSS (`overflow: "hidden"`, `content_width`, `line_height_mobile`, `letter_spacing_mobile`), keeping small-text typography unchanged on tablet while scaling mobile proportionally (readable sizes e.g. `14px/21px/-0.14px`, keeping column T/B padding), explicit user-requested `#` link exception note, and `LeoBlockCarousel` gotchas (explicit empty `item_image`/`item_description`, valid `item_type` values `""`/`category`/`cms`/`page`, full-link `item_description` + `<span>` CTA pattern).
+- **`leo-style-fallback`**: added line-by-line redundancy audit against `common.css`/`slick.css`/`theme.css`/Live Edit CSS (with concrete examples from announcement bar), exact demo SVG `background-image` guidance, `text-decoration-thickness`/`text-underline-offset` note, and shared theme component guidance (`front.scss` `--global` with user agreement, light/dark contrast note for carousel arrows).
+- **`leo-design-spec` / `leo-qa`**: added guidance to dismiss demo popup/cookie/toast overlays before baseline capture, audit pre-declared `@font-face` and `:root` font vars in `theme.css`/`_base_variables.scss` (flagging demo CDN hotlinks), measure underline thickness/offset, check `_elementor_css_id_lang_<id_lang>` when Live Edit styles are missing, and distinguish expected Slick `.slick-track` overflow warnings and popup `reference_text_missing` noise.
+
 ## 0.5.0 — 2026-12-21
 
 Theme fonts and `:root` variables setup before building sections.

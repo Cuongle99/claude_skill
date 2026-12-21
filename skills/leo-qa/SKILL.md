@@ -39,7 +39,11 @@ Use `--out <dir>` or `--profile <id>`/`--url` as needed. The script opens a real
 ## 3. Review beyond the exit code
 
 - **View the screenshots** with the Read tool at every viewport (desktop/tablet/mobile) and compare visually with the Figma node (same width) or the baseline full/section screenshot. Automated comparisons do not cover every pixel (fonts, images, spacing to neighbours, visual hierarchy).
-- Read `qa-report.json`: issues, warnings, diagnostics (console/HTTP failures), reference comparison details, interaction results. Note that off-canvas drawers/modals are filtered from overflow errors; treat warnings sensibly. Console/HTTP warnings from unrelated third-party scripts should be identified as such, not blindly ignored if they affect the section.
+- Read `qa-report.json`: issues, warnings, diagnostics (console/HTTP failures), reference comparison details, interaction results. Note that off-canvas drawers/modals are filtered from overflow errors; treat warnings sensibly:
+  - **Slick carousel `.slick-track` false positive:** `horizontal_overflow_element: <div class="slick-track">` is expected when `.slick-list` has `overflow: hidden` and the page itself has no horizontal scrollbar.
+  - **Demo popup overlay noise:** `reference_text_missing` warnings for newsletter modal / cookie bar / toast strings come from overlays that were open during demo baseline capture.
+  - **Live Edit styles missing entirely:** if widget/section config styles (`background_color`, `custom_height`, typography, `overflow`) do not render at all, check `leoelements_meta` for a stale empty `_elementor_css_id_lang_<id_lang>` row before adding SCSS.
+  - Console/HTTP warnings from unrelated third-party scripts should be identified as such, not blindly ignored if they affect the section.
 - Check explicitly: broken images/alt, real links (no `#`/placeholder/temp/Figma/demo hotlinks; public Shopify URLs reachable; shop data images real), horizontal overflow/clipping, wrapping/order, default language (`<html lang>`/content), interactions, console errors.
 - For **Figma** sources, document the manual comparison result: sections/elements that match, deviations with measured values; do not claim automated reference parity.
 - If QA FAIL (issues or visible mismatch): `state set --run <run-id> --slug <slug> --hook <hook> --status qa_failed --source-type <type>`; fix only this section via leo-build (re-open source, update blueprint if needed, validate/apply), update checks, rerun QA. Do not move to another section.
