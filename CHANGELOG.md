@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 — 2026-12-21
+
+Profile-scoped custom SCSS location.
+
+- Custom SCSS for a section is now written into the SCSS file of the profile being built — `themes/<theme>/_dev/css/modules/leoelements/views/css/profiles/<profile_key>.scss` compiled to `themes/<theme>/assets/css/modules/leoelements/views/css/profiles/<profile_key>.css` (the file Leo Elements registers on the frontend for that profile) — instead of the shared `front.scss`/`front.css` that loads on every profile.
+- `assets build` resolves the target profile: `--run <run-id>` (from `<run>/blueprint.json` `target.profileId` + `<run>/runtime.json`, fresh runtime fallback), `--profile-key <profileKey>`, or `--profile <id>`; it swaps the configured `scssEntry`/`outputCss` paths in the build command for the profile paths, creates a missing profile SCSS from the theme skeleton (`@import "theme_variables";`) inside the selected theme (dry-run only reports `willCreateScss`), and verifies the selector in the compiled profile CSS. `--global` forces the shared `front.scss`/`front.css`; `assets.profileBuild` optionally overrides the command with `{scss}`/`{css}`/`{profileKey}` tokens.
+- New config fields `assets.profileScssEntry` / `assets.profileOutputCss` (`{profileKey}` templates; auto-detected by `setup detect` and defaulted beside `scssEntry`/`outputCss`), `assets.profileBuild`; schema, doctor checks (profile templates inside selected theme, profile SCSS directory) and `detect` checks updated.
+- Contract Gate 5, `cli.md`, `workflow-state.md`, README and skills (`leo-convert`, `leo-build`, `leo-blueprint`, `leo-style-fallback`, `leo-setup`) updated to require the profile SCSS file; shared entry only for cross-profile styles with user agreement.
+- Tests for profile target resolution (`--profile-key`, `--run` blueprint/runtime), profile template theme-scope guard, missing-profile-SCSS creation and rewritten build command.
+
 ## 0.2.0 — 2026-12-21
 
 Theme-scoped edit policy and `.tpl` override guard.

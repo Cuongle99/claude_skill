@@ -15,7 +15,7 @@
 
 ## Thay đổi và bằng chứng runtime
 
-- File đã sửa: `<đường dẫn>` (chỉ ghi file thực sự đổi; SCSS/asset/override `.tpl`/config nếu có — mọi file trong shop phải nằm trong thư mục theme được chọn `themes/<theme>/`; file làm việc của plugin nằm trong workspace). Nếu có override `.tpl`: ghi rõ đường dẫn trong theme được chọn và lý do thực sự cần thiết.
+- File đã sửa: `<đường dẫn>` (chỉ ghi file thực sự đổi; SCSS của profile được dựng `profiles/<profileKey>.scss`, asset/override `.tpl`/config nếu có — mọi file trong shop phải nằm trong thư mục theme được chọn `themes/<theme>/`; file làm việc của plugin nằm trong workspace). Ghi rõ profile đích `profileKey` nếu có SCSS. Nếu có override `.tpl`: ghi rõ đường dẫn trong theme được chọn và lý do thực sự cần thiết.
 - Ghi layout: `section apply` kết quả `<dry-run/apply>`, `beforeHash -> afterHash`, backup `<path>`, revision `<id>`, chỉ số section thay đổi `<...>`, các section khác/ngôn ngữ khác không đổi (theo apply result).
 - Nếu không ghi layout: ghi rõ "chưa ghi" và lý do.
 

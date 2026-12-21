@@ -47,6 +47,8 @@ export function normalizeConfig(raw, configPath) {
   const root = path.resolve(path.dirname(configPath), raw.projectRoot || '.');
   const shopRoot = resolveMaybeRelative(root, raw.shopRoot || '.');
   const theme = raw.theme || 'vt_aceno';
+  const scssEntry = raw.assets?.scssEntry ? resolveMaybeRelative(root, raw.assets.scssEntry) : null;
+  const outputCss = raw.assets?.outputCss ? resolveMaybeRelative(root, raw.assets.outputCss) : null;
   const paths = {
     root,
     configPath,
@@ -55,8 +57,18 @@ export function normalizeConfig(raw, configPath) {
     docsDir: raw.docsDir ? resolveMaybeRelative(root, raw.docsDir) : null,
     workspaceDir: resolveMaybeRelative(root, raw.workspaceDir || `tmp/${WORKSPACE_DIRNAME}`),
     mediaStagingDir: resolveMaybeRelative(root, raw.media?.stagingDir || 'tmp/homepage-images'),
-    scssEntry: raw.assets?.scssEntry ? resolveMaybeRelative(root, raw.assets.scssEntry) : null,
-    outputCss: raw.assets?.outputCss ? resolveMaybeRelative(root, raw.assets.outputCss) : null,
+    scssEntry,
+    outputCss,
+    profileScssEntry: raw.assets?.profileScssEntry
+      ? resolveMaybeRelative(root, raw.assets.profileScssEntry)
+      : scssEntry
+        ? path.join(path.dirname(scssEntry), 'profiles', '{profileKey}.scss')
+        : null,
+    profileOutputCss: raw.assets?.profileOutputCss
+      ? resolveMaybeRelative(root, raw.assets.profileOutputCss)
+      : outputCss
+        ? path.join(path.dirname(outputCss), 'profiles', '{profileKey}.css')
+        : null,
     browserProfileDir: raw.tools?.browserProfileDir
       ? resolveMaybeRelative(root, raw.tools.browserProfileDir)
       : null,
@@ -225,11 +237,17 @@ export function detectDocsDir(root) {
 
 export function detectAssets(root, theme) {
   const themeRoot = path.join(root, 'themes', theme);
-  const scssRel = path.join(themeRoot, '_dev', 'css', 'modules', 'leoelements', 'views', 'css', 'front.scss');
-  const outRel = path.join(themeRoot, 'assets', 'css', 'modules', 'leoelements', 'views', 'css', 'front.css');
+  const scssDir = path.join(themeRoot, '_dev', 'css', 'modules', 'leoelements', 'views', 'css');
+  const outDir = path.join(themeRoot, 'assets', 'css', 'modules', 'leoelements', 'views', 'css');
+  const scssRel = path.join(scssDir, 'front.scss');
+  const outRel = path.join(outDir, 'front.css');
+  const profileScssRel = path.join(scssDir, 'profiles', '{profileKey}.scss');
+  const profileOutRel = path.join(outDir, 'profiles', '{profileKey}.css');
   const result = {
     scssEntry: pathExists(scssRel) ? toPosix(path.relative(root, scssRel)) : null,
     outputCss: pathExists(outRel) ? toPosix(path.relative(root, outRel)) : null,
+    profileScssEntry: pathExists(path.join(scssDir, 'profiles')) ? toPosix(path.relative(root, profileScssRel)) : null,
+    profileOutputCss: pathExists(path.join(outDir, 'profiles')) ? toPosix(path.relative(root, profileOutRel)) : null,
     build: null,
   };
   if (result.scssEntry) {
@@ -309,6 +327,8 @@ export function configSummary(config) {
     workspaceDir: config.paths.workspaceDir,
     scssEntry: config.paths.scssEntry,
     outputCss: config.paths.outputCss,
+    profileScssEntry: config.paths.profileScssEntry,
+    profileOutputCss: config.paths.profileOutputCss,
     php: config.tools?.php,
     browser: config.tools?.browser,
     browserMode: config.tools?.browserMode,

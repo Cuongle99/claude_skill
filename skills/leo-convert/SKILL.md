@@ -60,7 +60,7 @@ Use AskUserQuestion when available for genuine choices; otherwise ask a concise 
 - Never create/switch/change profiles or write languages other than the shop default (`id_lang`).
 - Exactly one section per build turn; no other section or order changes. Feedback stays on the current section until the user explicitly approves moving on.
 - Re-open the exact source immediately before any build/fix.
-- Live Edit controls first; SCSS only for verified gaps, scoped under a dedicated class; build asset with the toolkit.
+- Live Edit controls first; SCSS only for verified gaps, scoped under a dedicated class, written into the built profile's own SCSS file (`profiles/<profileKey>.scss` of the target profile — not the shared `front.scss`); build asset with the toolkit.
 - Only edit files inside the selected theme folder (`config.paths.themeDir`, `themes/<theme>/`); plugin artifacts stay in the workspace. Never edit module/core/other-theme files.
 - Avoid `.tpl` edits: only override a template the selected theme lacks into its override path inside the theme (never the module copy or another theme), only when truly necessary and after user confirmation (contract Gate 12).
 - No raw SQL, no sample XML edits, no core/widget PHP or module `.tpl` edits, no inline CSS/HTML styles, no fake purchase markup.

@@ -35,6 +35,8 @@ test('normalizeConfig resolves project-relative paths and policies', () => {
   assert.equal(config.paths.workspaceDir, path.join(dir, 'tmp', 'work'));
   assert.equal(config.paths.mediaStagingDir, path.join(dir, 'tmp', 'stage'));
   assert.equal(config.paths.scssEntry, path.join(dir, 'themes', 'demo_theme', 'front.scss'));
+  assert.equal(config.paths.profileScssEntry, path.join(dir, 'themes', 'demo_theme', 'profiles', '{profileKey}.scss'));
+  assert.equal(config.paths.profileOutputCss, path.join(dir, 'themes', 'demo_theme', 'profiles', '{profileKey}.css'));
   assert.equal(config.policies.singleSectionPerTurn, true);
   assert.equal(config.policies.defaultLanguageOnly, true);
   assert.equal(config.policies.productSource, 'c');

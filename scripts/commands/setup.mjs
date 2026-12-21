@@ -75,6 +75,8 @@ function detectionReport(start, flags) {
     { name: 'theme directory', ok: pathExists(path.join(shopRoot, 'themes', theme)), detail: `themes/${theme}` },
     { name: 'SCSS entry', ok: Boolean(assets.scssEntry), detail: assets.scssEntry || 'not found' },
     { name: 'compiled front.css', ok: Boolean(assets.outputCss), detail: assets.outputCss || 'not found' },
+    { name: 'profile SCSS template', ok: Boolean(assets.profileScssEntry), detail: assets.profileScssEntry || 'not found (per-profile SCSS dir missing)' },
+    { name: 'profile compiled CSS dir', ok: Boolean(assets.profileOutputCss), detail: assets.profileOutputCss || 'not found' },
     { name: 'project docs', ok: Boolean(docsDir), detail: docsDir || 'none (generic references only)' },
   ];
   return { detection, config, checks };
@@ -170,6 +172,26 @@ export function runSetup(positionals, flags, context) {
       config.paths.outputCss
         ? `${toPosix(config.paths.outputCss)} (theme: ${toPosix(config.paths.themeDir)})`
         : 'not configured',
+    );
+    add(
+      'profile SCSS template inside selected theme',
+      !config.paths.profileScssEntry || isPathInside(config.paths.themeDir, config.paths.profileScssEntry),
+      config.paths.profileScssEntry
+        ? `${toPosix(config.paths.profileScssEntry)} (theme: ${toPosix(config.paths.themeDir)})`
+        : 'not configured',
+    );
+    add(
+      'profile CSS template inside selected theme',
+      !config.paths.profileOutputCss || isPathInside(config.paths.themeDir, config.paths.profileOutputCss),
+      config.paths.profileOutputCss
+        ? `${toPosix(config.paths.profileOutputCss)} (theme: ${toPosix(config.paths.themeDir)})`
+        : 'not configured',
+    );
+    add(
+      'profile SCSS directory',
+      Boolean(config.paths.profileScssEntry && pathExists(path.dirname(config.paths.profileScssEntry))),
+      config.paths.profileScssEntry ? toPosix(path.dirname(config.paths.profileScssEntry)) : 'not configured',
+      'warn',
     );
     const buildCommand = config.assets?.build?.command
       ? [config.assets.build.command, ...(config.assets.build.args || [])].join(' ')

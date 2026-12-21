@@ -39,6 +39,18 @@
       "properties": {
         "scssEntry": { "type": "string" },
         "outputCss": { "type": "string" },
+        "profileScssEntry": { "type": "string", "description": "Per-profile SCSS template with {profileKey}, e.g. themes/<theme>/_dev/css/modules/leoelements/views/css/profiles/{profileKey}.scss. Defaults to profiles/{profileKey}.scss beside assets.scssEntry." },
+        "profileOutputCss": { "type": "string", "description": "Per-profile compiled CSS template with {profileKey}, e.g. themes/<theme>/assets/css/modules/leoelements/views/css/profiles/{profileKey}.css. Defaults to profiles/{profileKey}.css beside assets.outputCss." },
+        "profileBuild": {
+          "type": "object",
+          "description": "Optional build command for profile SCSS files; args/command may use {scss}, {css}, {profileKey} tokens (relative to project root). When omitted, assets.build is used with scssEntry/outputCss swapped for the profile paths.",
+          "properties": {
+            "cwd": { "type": "string" },
+            "command": { "type": "string" },
+            "args": { "type": "array", "items": { "type": "string" } },
+            "shell": { "type": "boolean" }
+          }
+        },
         "build": {
           "type": "object",
           "properties": {
