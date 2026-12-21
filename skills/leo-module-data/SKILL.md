@@ -50,7 +50,8 @@ Report current groups/items/categories, real randkeys/IDs, active flags and coun
 
 ## 4. Bind into the blueprint and verify
 
-- `LeoBootstrapmenu.source`: real group randkey (or `n`).
+- `LeoBootstrapmenu.source`: real group randkey (or `n`). When using `Btmegamenu->add()` in PHP helpers, include `require_once _PS_MODULE_DIR_ . 'leobootstrapmenu/libs/Helper.php';` first so `LeoBtmegamenuHelper` is loaded.
+- **Wishlist via `LeoGenCode` + Smarty (`leofeature`)**: link using `{$link->getModuleLink('leofeature', 'mywishlist')|escape:'html':'UTF-8'}` and badge count with `{if isset($customer.is_logged) && $customer.is_logged && isset($ap_total_wishlist)}{$ap_total_wishlist|intval}{else}0{/if}` — verify the logged-in count variable at runtime with a real logged-in customer account.
 - `LeoSlideshow`: `source__desktop`, `source__tablet`, `source__mobile` = real group randkey(s); never the legacy inactive `source`. Empty tablet/mobile is allowed with a warning only if the renderer fallback is intended/verified.
 - `LeoBlog`: real source/category/categories from runtime; never invented IDs.
 - Re-run `validate --blueprint ...` after updating the blueprint (bindings are validated against runtime data). Return to **leo-blueprint**/**leo-build**.

@@ -106,7 +106,7 @@ function buildSpec(config, targets) {
   const build = profileBuild && (profileBuild.command || profileBuild.args) ? profileBuild : config.assets?.build;
   if (!build || (!build.command && !build.args)) throw new Error('assets.build is not configured in .leo-ui-kit.json.');
   const cwd = build.cwd ? path.resolve(config.root, build.cwd) : config.root;
-  const pairs = targets.profileKey ? pathSubstitutions(config, targets) : [];
+  const pairs = targets.profileKey || targets.isTheme ? pathSubstitutions(config, targets) : [];
   if (targets.profileKey) {
     pairs.push(['{profileKey}', targets.profileKey]);
     pairs.push(['{scss}', toPosix(path.relative(config.root, targets.scssEntry))]);
@@ -129,8 +129,9 @@ export async function assetsCommand(positionals, flags, context) {
   const config = loadConfig({ configPath: flagValue(flags, 'config', null), start, required: true });
   if (action !== 'build' && action !== 'verify') throw new Error(`Unknown assets action "${action}". Use: assets build [--verify] [--selector <css-selector>].`);
 
+  const themeFlag = isFlagOn(flags, 'theme');
   let profileInfo = null;
-  if (!isFlagOn(flags, 'global')) {
+  if (!isFlagOn(flags, 'global') && !themeFlag) {
     const profileKeyFlag = flagValue(flags, 'profile-key', null) || flagValue(flags, 'profileKey', null);
     const profileIdFlag = flagValue(flags, 'profile', null);
     const runFlag = flagValue(flags, 'run', null);
@@ -149,10 +150,21 @@ export async function assetsCommand(positionals, flags, context) {
     scssEntry: config.paths.scssEntry,
     outputCss: config.paths.outputCss,
     profileKey: null,
+    isTheme: false,
   };
-  if (profileInfo) {
+  if (themeFlag) {
+    if (!config.paths.themeScssEntry || !config.paths.themeOutputCss) {
+      throw new Error('Theme SCSS paths are not configured. Set assets.themeScssEntry/assets.themeOutputCss in .leo-ui-kit.json (e.g. themes/<theme>/_dev/css/theme.scss).');
+    }
+    targets = {
+      scssEntry: config.paths.themeScssEntry,
+      outputCss: config.paths.themeOutputCss,
+      profileKey: null,
+      isTheme: true,
+    };
+  } else if (profileInfo) {
     const profileTargets = profileScssTargets(config, profileInfo.profileKey);
-    targets = { scssEntry: profileTargets.scssEntry, outputCss: profileTargets.outputCss, profileKey: profileInfo.profileKey };
+    targets = { scssEntry: profileTargets.scssEntry, outputCss: profileTargets.outputCss, profileKey: profileInfo.profileKey, isTheme: false };
   }
   assertThemeScopedTargets(config, targets);
   const spec = buildSpec(config, targets);

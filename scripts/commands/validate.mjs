@@ -3,7 +3,7 @@ import { loadConfig } from '../lib/config.mjs';
 import { fetchRuntime } from './runtime.mjs';
 import { validateBlueprint } from '../lib/validate.mjs';
 import { fetchWidgetSchema } from './widgets.mjs';
-import { ensureDir, flagValue, readJson, writeJson } from '../lib/util.mjs';
+import { ensureDir, flagValue, isFlagOn, readJson, writeJson } from '../lib/util.mjs';
 
 function collectWidgetTypes(section) {
   const types = new Set(['section', 'column']);
@@ -34,7 +34,7 @@ export function evaluateBlueprint(config, blueprint, options = {}) {
   const section = Array.isArray(blueprint.section) ? blueprint.section[0] : blueprint.section;
   const types = collectWidgetTypes(section);
   const schema = fetchWidgetSchema(config, types);
-  const result = validateBlueprint(blueprint, { runtime, schema, config });
+  const result = validateBlueprint(blueprint, { runtime, schema, config, allowPlaceholderLinks: Boolean(options.allowPlaceholderLinks) });
   return {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
@@ -54,6 +54,7 @@ export function validateCommand(positionals, flags, context) {
     blueprintPath: absoluteBlueprint,
     ...evaluateBlueprint(config, blueprint, {
       runtimePath: flagValue(flags, 'runtime') ? path.resolve(process.cwd(), flagValue(flags, 'runtime')) : null,
+      allowPlaceholderLinks: isFlagOn(flags, 'allow-placeholder-links'),
     }),
   };
   if (flagValue(flags, 'out')) {

@@ -62,6 +62,12 @@ export function validateLinkUrl(value, path, errors, options = {}) {
   const url = value.trim();
   if (!url) return;
   if (url === '#' || url === '#!') {
+    if (options.allowPlaceholderLinks) {
+      if (Array.isArray(options.warnings)) {
+        addWarning(options.warnings, 'placeholder_link', path, `${label} uses "${url}" (explicitly allowed via --allow-placeholder-links).`);
+      }
+      return;
+    }
     addError(errors, 'placeholder_link', path, `${label} is a placeholder "${url}". Use a real shop URL or an explicit anchor target.`);
     return;
   }
@@ -171,7 +177,7 @@ function validateControlValue(control, value, path, errors, warnings, context) {
       addError(errors, 'url_value_not_string', `${path}.url`, 'URL "url" must be a string.');
       return;
     }
-    if (value.url) validateLinkUrl(value.url, `${path}.url`, errors, { label: `Control "${control.name}" URL` });
+    if (value.url) validateLinkUrl(value.url, `${path}.url`, errors, { label: `Control "${control.name}" URL`, allowPlaceholderLinks: context.allowPlaceholderLinks, warnings });
     return;
   }
   if (type === 'media' || STRUCTURED_MEDIA_TYPES.has(type)) {
@@ -275,7 +281,7 @@ export function validateSettings(settings, schemaEntry, nodeType, path, errors, 
     if (!control) {
       addError(errors, 'unknown_control', controlPath, `Setting "${key}" is not a control of ${nodeType}. Check the runtime schema; do not copy settings from a similar widget.`);
       const maybe = settingsUrlStrings(settings, null, key, value);
-      if (maybe) validateLinkUrl(maybe, controlPath, errors, { label: `Setting "${key}"` });
+      if (maybe) validateLinkUrl(maybe, controlPath, errors, { label: `Setting "${key}"`, allowPlaceholderLinks: context.allowPlaceholderLinks, warnings });
       continue;
     }
     if (control.type === 'media' && typeof value === 'string') {
@@ -592,7 +598,7 @@ export function validateBlueprint(blueprint, options) {
   addHosts(blueprint?.designSource?.referenceHosts);
   addHosts(blueprint?.target?.referenceHosts);
   addHosts(config?.media?.forbiddenSourceHosts);
-  const context = { errors, warnings, runtime, blueprint, schema, config, forbiddenHosts };
+  const context = { errors, warnings, runtime, blueprint, schema, config, forbiddenHosts, allowPlaceholderLinks: Boolean(options.allowPlaceholderLinks) };
   const state = { ids: new Set(), widgetTypes: new Set() };
 
   if (Number(blueprint?.schemaVersion || 1) !== 1) {

@@ -31,7 +31,9 @@ export function sectionCommand(positionals, flags, context) {
     const runId = flagValue(flags, 'run') || blueprint.runId || null;
     let validation = null;
     if (!isFlagOn(flags, 'no-validate')) {
-      validation = evaluateBlueprint(config, blueprint);
+      validation = evaluateBlueprint(config, blueprint, {
+        allowPlaceholderLinks: isFlagOn(flags, 'allow-placeholder-links'),
+      });
       if (!validation.ok) {
         const lines = validation.errors.map((e) => `${e.code} @ ${e.path}: ${e.message}`);
         throw new Error(`Blueprint failed validation; nothing was written.\n${lines.join('\n')}`);
