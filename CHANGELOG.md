@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 — 2026-12-21
+
+Usable in Codex CLI and Antigravity in addition to Claude Code.
+
+- Added Codex manifests: `.codex-plugin/plugin.json` (skills `./skills/`, interface metadata) and `.agents/plugins/marketplace.json` (marketplace `cuongle99-claude-skill`, plugin `leo-ui-kit` sourced from the repository root).
+- Added Antigravity native manifest `.antigravity-plugin/plugin.json` (name, version, displayName, description, repository).
+- Every skill now starts with a portable **Plugin root (`$CLAUDE_PLUGIN_ROOT`)** note: Claude Code sets the variable automatically; in Codex/Antigravity/other agents export it as `../..` from the `skills/<name>/SKILL.md` path (bash and PowerShell one-liners included), so all existing `${CLAUDE_PLUGIN_ROOT}` paths/commands work unchanged.
+- README: install/update steps for Codex CLI (`codex plugin marketplace add`, `codex plugin add leo-ui-kit@cuongle99-claude-skill`), Antigravity (`agy plugin install <repo>`), and `agy plugin validate .` in the test list.
+
 ## 0.3.0 — 2026-12-21
 
 Profile-scoped custom SCSS location.

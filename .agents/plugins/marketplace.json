@@ -1,0 +1,20 @@
+{
+  "name": "cuongle99-claude-skill",
+  "interface": {
+    "displayName": "Cuongle99 Claude Skill"
+  },
+  "plugins": [
+    {
+      "name": "leo-ui-kit",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

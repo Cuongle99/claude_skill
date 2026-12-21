@@ -6,6 +6,8 @@ argument-hint: "<Figma node URL | demo site URL | feedback | approval for next s
 
 # Leo UI conversion orchestrator
 
+> **Plugin root (`$CLAUDE_PLUGIN_ROOT`)**: every `${CLAUDE_PLUGIN_ROOT}` path and command in this skill means this plugin's root folder — the folder that contains `scripts/leo.mjs`, `references/` and `skills/`. Claude Code sets that variable automatically. In Codex, Antigravity or another agent, set it once before running commands here: `CLAUDE_PLUGIN_ROOT="$(cd "$(dirname "<absolute path to this SKILL.md>")/../.." && pwd)"` (skills live at `<root>/skills/<name>/SKILL.md`; PowerShell: `$env:CLAUDE_PLUGIN_ROOT = (Resolve-Path "<absolute path to this SKILL.md>/../..").Path`).
+
 Read these first (or read the matching `SKILL.md` directly if the Skill tool is unavailable):
 
 - `${CLAUDE_PLUGIN_ROOT}/references/contract.md` — hard rules and source priority.

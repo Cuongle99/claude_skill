@@ -6,6 +6,8 @@ argument-hint: "[list | create | verify --key <plist_key>]"
 
 # Products and Product Tabs (template decision + rules)
 
+> **Plugin root (`$CLAUDE_PLUGIN_ROOT`)**: every `${CLAUDE_PLUGIN_ROOT}` path and command in this skill means this plugin's root folder — the folder that contains `scripts/leo.mjs`, `references/` and `skills/`. Claude Code sets that variable automatically. In Codex, Antigravity or another agent, set it once before running commands here: `CLAUDE_PLUGIN_ROOT="$(cd "$(dirname "<absolute path to this SKILL.md>")/../.." && pwd)"` (skills live at `<root>/skills/<name>/SKILL.md`; PowerShell: `$env:CLAUDE_PLUGIN_ROOT = (Resolve-Path "<absolute path to this SKILL.md>/../..").Path`).
+
 Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md`, `${CLAUDE_PLUGIN_ROOT}/references/cli.md`, `${CLAUDE_PLUGIN_ROOT}/references/modules/product-template.md`, and the project product-template doc (in this repo `docs/ai-theme/widgets/PRODUCT-TEMPLATES.md`) before any action. Also read the `LeoProductCarousel`/`LeoProductTab` widget reference for the exact controls.
 
 ## Non-negotiables

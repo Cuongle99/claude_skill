@@ -1,0 +1,22 @@
+{
+  "name": "leo-ui-kit",
+  "version": "0.4.0",
+  "description": "Convert Figma designs and demo sites into verified PrestaShop Leo Elements sections using a gated workflow and local runtime tooling.",
+  "author": {
+    "name": "leo-ui-kit contributors"
+  },
+  "repository": "https://github.com/Cuongle99/claude_skill",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Leo UI Kit",
+    "shortDescription": "Convert Figma/demo sections into verified PrestaShop Leo Elements sections.",
+    "longDescription": "Gated one-section-per-turn workflow for PrestaShop Leo Elements: project setup and doctor checks, read-only runtime preflight, design spec and reference capture, validated blueprints from live widget schemas, safe single-section apply with backup/revision verification, profile-scoped SCSS fallback, real-browser QA, product template, media and module-data helpers.",
+    "developerName": "Cuongle99",
+    "category": "Developer Tools",
+    "capabilities": ["Read", "Write"],
+    "defaultPrompt": [
+      "Setup leo-ui-kit for this PrestaShop shop",
+      "Convert this Figma or demo section into Leo Elements"
+    ]
+  }
+}

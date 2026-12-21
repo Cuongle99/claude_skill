@@ -1,6 +1,6 @@
 # leo-ui-kit
 
-Claude Code plugin + local CLI toolkit for converting **Figma nodes or demo site sections** into verified **PrestaShop Leo Elements** sections.
+Agent plugin (Claude Code, Codex CLI, Antigravity) + local CLI toolkit for converting **Figma nodes or demo site sections** into verified **PrestaShop Leo Elements** sections.
 
 It packages the conversion workflow and executable checks: runtime preflight, live widget-control schemas, blueprint validation, safe single-section apply with backup/revision and language-scope verification, demo-site reference capture, real-browser QA (screenshots, DOM checks, interaction checks, reference comparison), asset build checks, Product List template verification, homepage media staging/public-URL verification, module data helpers, and documentation audit/sync.
 
@@ -13,15 +13,54 @@ It packages the conversion workflow and executable checks: runtime preflight, li
 
 ## Install / load
 
-This repository is the plugin package: `.claude-plugin/plugin.json`, `skills/`, `scripts/`, `references/`, `tests/` and `evals/` live at its root. Repository: <https://github.com/Cuongle99/claude_skill>.
+This repository is the plugin package: `skills/`, `scripts/`, `references/`, `tests/` and `evals/` live at its root, with one manifest per client:
 
-From a checkout/clone, load it as a local plugin directory with Claude Code:
+- `.claude-plugin/plugin.json` — Claude Code plugin
+- `.codex-plugin/plugin.json` + `.agents/plugins/marketplace.json` — Codex CLI plugin + marketplace
+- `.antigravity-plugin/plugin.json` — Antigravity native plugin
+
+Repository: <https://github.com/Cuongle99/claude_skill>.
+
+### Claude Code
 
 ```bash
 claude --plugin-dir /path/to/claude_skill
 ```
 
-It can also be added through your local marketplace/plugin flow as `leo-ui-kit`. The toolkit scripts are plain Node/PHP files and can be run directly without loading the plugin.
+It can also be added through your local marketplace/plugin flow as `leo-ui-kit` (`claude plugin update leo-ui-kit@leo-ui-kit-local` refreshes an installed copy).
+
+### Codex CLI
+
+```bash
+codex plugin marketplace add Cuongle99/claude_skill        # or a local clone path, e.g. D:\claude_skill
+codex plugin add leo-ui-kit@cuongle99-claude-skill
+codex plugin list
+```
+
+The marketplace name `cuongle99-claude-skill` comes from `.agents/plugins/marketplace.json`; the plugin is installed from the repository root (`.codex-plugin/plugin.json`, `skills/`, `scripts/`, `references/`).
+
+### Antigravity (CLI / IDE)
+
+```bash
+agy plugin validate /path/to/claude_skill
+agy plugin install /path/to/claude_skill                   # copies to ~/.gemini/config/plugins/leo-ui-kit
+agy plugin list
+```
+
+`agy plugin install` reads `.antigravity-plugin/plugin.json` and installs the 12 skills plus `scripts/`/`references/` into the global Antigravity plugins folder. `agy plugin import claude` can instead import the plugin installed in Claude Code. After updating the repo, re-run `agy plugin install /path/to/claude_skill` (and `codex plugin add leo-ui-kit@cuongle99-claude-skill` for Codex) to refresh the installed copy.
+
+### Plugin root in any agent
+
+Skill files use `${CLAUDE_PLUGIN_ROOT}` for the plugin root (the folder containing `scripts/leo.mjs`, `references/`, `skills/`). Claude Code sets it automatically. In Codex, Antigravity or another agent, set it once before running skill commands — skill files live at `<root>/skills/<name>/SKILL.md`, so the root is two levels up from the `SKILL.md`:
+
+```bash
+# bash
+CLAUDE_PLUGIN_ROOT="$(cd "$(dirname "<absolute path to this SKILL.md>")/../.." && pwd)"
+# PowerShell
+$env:CLAUDE_PLUGIN_ROOT = (Resolve-Path "<absolute path to this SKILL.md>/../..").Path
+```
+
+The toolkit scripts are plain Node/PHP files and can be run directly without loading the plugin.
 
 ## First run in a project
 
@@ -100,6 +139,7 @@ The workspace defaults to `tmp/leo-ui-kit/` with `runs/<run-id>/` (reference, sp
 # Run from the plugin root (this repository)
 node --test tests/*.test.mjs
 claude plugin validate .
+agy plugin validate .
 ```
 
 - Unit tests cover the blueprint validator policies (single section, default language, base hash, unknown controls/options, class rules, media URL rules, product template/source/category/scope, module bindings) plus utilities.
