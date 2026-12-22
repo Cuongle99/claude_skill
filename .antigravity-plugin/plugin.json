@@ -1,6 +1,6 @@
 {
   "name": "leo-ui-kit",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "displayName": "Leo UI Kit",
   "description": "Convert Figma designs and demo sites into verified PrestaShop Leo Elements sections using a gated one-section-per-turn workflow and local runtime tooling.",
   "author": {

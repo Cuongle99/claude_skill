@@ -36,7 +36,7 @@ For deeper checks: `products verify --key <key>` (record + theme/module file), a
 
 ## 3. If the user asks for a new template
 
-1. Agree layout details (left image column / right meta column / functional buttons / custom code), key (`plist...`), display name, CSS class. Available fragment names are validated against the project theme + module template folders. Typical fragments include `product_thumbnail`, `product_flags`, `functional_buttons` with children (`wishlist`, `quickview`, `add_to_cart`, `compare`), `reviews`, `product_name`, `product_price_and_shipping`, `product_variants`, etc. — inspect the real folders/project docs rather than guessing.
+1. Agree layout details (left image column / right meta column / functional buttons / custom code), key (`plist\d{10}` 10-digit standard, e.g. `plist2721304499` — avoid custom slugs), display name, and CSS card class (`<article class="product-miniature <card-class>">`). Available fragment names are validated against the project theme + module template folders. Typical fragments include `product_thumbnail`, `product_flags`, `functional_buttons` with children (`wishlist`, `quickview`, `add_to_cart`, `compare`), `reviews`, `product_name`, `product_price_and_shipping`, `product_variants`, etc. — inspect the real folders/project docs rather than guessing. Write all card CSS exclusively in `themes/<theme>/_dev/css/app/_product-item.scss` (`assets build --theme`), keeping Back Office image ratios (no CSS `aspect-ratio`/`object-fit` on `img`) and hiding duplicate `.discount-percentage`/`.discount-amount` inside `.product-price-and-shipping` when `product_flags` already renders badges.
 2. Write a plan file:
    ```json
    {

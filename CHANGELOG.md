@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0 — 2026-12-22
+
+Codify Product Card 4th SCSS tier (`_product-item.scss`), `LeoProductCarousel` Live Edit-first rules, `leofeature` icon/badge/QA rules, and static single-slide `LeoSlideshow` anti-flicker defaults.
+
+- **`leo-style-fallback`**: expanded SCSS placement to 4 tiers adding `_dev/css/app/_product-item.scss` (`assets build --theme`) for `.product-miniature.<card-class>`; added CSS `mask-image` + `currentColor` icon swaps for `leofeature` action buttons, `.sub-title-widget { order: -1; }`, no CSS `aspect-ratio`/`object-fit` on Back Office-sized product `img`, duplicate `.discount-percentage` cleanup with distinct `.discount`/`.on-sale` badge colors, and Slick capsule arrow `content: ''` + `opacity: 1` + desktop-only hover without `:focus` fill.
+- **`leo-products` & `references/modules/product-template.md`**: documented 10-digit `plist\d{10}` key format, exclusive `_product-item.scss` product-card styling, Back Office image sizing, and `.product-flags` vs `.discount-percentage` deduplication.
+- **`leo-blueprint` & `leo-module-data`**: documented `LeoProductCarousel` Live Edit `spacing`/`spacing_tablet`/`spacing_mobile`, `navigation: "arrows"`, `infinite: "no"` + desktop `.slick-list { overflow: visible }`, `LeoProductCarousel.php` `arrows_size`/`arrows_color` selector quirk, and `LeoSlideshow` single-slide `timer_show = '2'` + `fx = 'fade'`.
+- **`leo-qa`**: added `leofeature` `bad_link` (`javascript:void(0)` / `#`) on product-card action icons to Known QA noise.
+
 ## 0.8.0 — 2026-12-22
 
 Support `icons/svg` validation, refine skills (removed redundancies/superseded rules & fixed `leo-style-fallback` numbering), and add Slick carousel, specificity, inline SVG, and responsive breakpoint rules.
