@@ -49,7 +49,7 @@ Before building the first section on a new theme (or when starter fonts/colors a
 3. Update `config.paths.baseVariablesScss` (`themes/<theme>/_dev/css/_base_variables.scss`):
    - Keep existing `:root` variable names and update values to match the design source (font families, `--theme-color-default`, `--headings-color`, `--link-color*`, `--text-color`, `--price-color`, `--btn-*`, `--product-*`, badge colors, `--block-*`).
    - Add missing variables only when theme SCSS already references them (e.g. `--theme-color-secondary`).
-4. Compile `config.paths.themeScssEntry` (`themes/<theme>/_dev/css/theme.scss`) → `config.paths.themeOutputCss` (`themes/<theme>/assets/css/theme.css`) using the theme's SCSS compiler (never hand-edit `theme.css`; stay inside `config.paths.themeDir`). Confirm zero Sass errors and verify in the browser that `document.fonts` loads the expected faces and rendered widths match the demo.
+4. Compile `config.paths.themeScssEntry` → `config.paths.themeOutputCss` via `node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" assets build --theme` (never hand-edit `theme.css`; stay inside `config.paths.themeDir`). If older `.leo-ui-kit.json` files lack `assets.themeScssEntry`/`themeOutputCss`, add them first. Confirm zero Sass errors and verify in the browser that `document.fonts` loads the expected faces and rendered widths match the demo.
 
 ## Output
 

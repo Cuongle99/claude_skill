@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.0 — 2026-12-22
+
+Support `icons/svg` validation, refine skills (removed redundancies/superseded rules & fixed `leo-style-fallback` numbering), and add Slick carousel, specificity, inline SVG, and responsive breakpoint rules.
+
+- **`scripts/lib/validate.mjs`**: accept `icons` control values with `library: "svg"` and `value: { url, id? }` (fixes `icons_shape` error for Live Edit SVG icons).
+- **`leo-blueprint`**: added inline SVG folder (`themes/<theme>/assets/img/modules/leoelements/images/`), `hide_mobile: "hidden-phone"`, `992px–1024px` Bootstrap/Elementor breakpoint gap, carousel section padding exception (zero Section padding when slides carry `padding: 0 15px`), consolidated `toggle_text` widget pattern, and trimmed duplicate SCSS-location text.
+- **`leo-style-fallback`**: fixed step numbering (`1–11`), replaced superseded `data:image/svg+xml` guidance with inline SVG-first (reserving data URIs for CSS pseudo-elements), trimmed redundant CSS example list, and added Slick vertical-centering (`.slick-track` flex center), `.slick-track .slick-slide` padding (never `.slick-list`), specificity traps (`slick-theme.css`, Elementor dropdowns, mobile `.elementor-row > .elementor-column`), SVG sizing, and `<= 1400px` badge tuck rules.
+- **`leo-qa`**: merged duplicate viewport lists into `1400/1280/1024/992/991/767/375/320`, added clean reload per viewport for Slick carousels, and added `320px` all-slide checks (vertical centering, peeking, arrow `left`/`right`, glyph gap).
+- **`leo-setup`**: replaced outdated SCSS compiler phrasing with `assets build --theme`.
+
 ## 0.7.0 — 2026-12-21
 
 Live Edit dimensions zero-fill rule, column-scoped class hygiene, shared `theme.scss`/`front.scss` routing, header alignment/opacity/QA checks, `--theme` asset builds, and `--allow-placeholder-links`.

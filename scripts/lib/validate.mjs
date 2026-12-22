@@ -219,7 +219,17 @@ function validateControlValue(control, value, path, errors, warnings, context) {
   }
   if (type === 'icons') {
     if (value === null || value === undefined || value === '') return;
-    if (!isObject(value) || typeof value.value !== 'string') {
+    if (!isObject(value)) {
+      addError(errors, 'icons_shape', path, `Control "${control.name}" (icons) must be an object with value + library.`);
+      return;
+    }
+    if (value.library === 'svg') {
+      if (!isObject(value.value) || typeof value.value.url !== 'string') {
+        addError(errors, 'icons_shape', path, `Control "${control.name}" (icons/svg) expects value to be { url, id? } with library: "svg".`);
+      }
+      return;
+    }
+    if (typeof value.value !== 'string') {
       addError(errors, 'icons_shape', path, `Control "${control.name}" (icons) must be an object with value + library.`);
     }
     return;

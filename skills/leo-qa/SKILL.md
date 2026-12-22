@@ -40,17 +40,15 @@ Use `--out <dir>` or `--profile <id>`/`--url` as needed. The script opens a real
 
 - **View the screenshots** with the Read tool at every viewport (desktop/tablet/mobile) and compare visually with the Figma node (same width) or the baseline full/section screenshot. Automated comparisons do not cover every pixel (fonts, images, spacing to neighbours, visual hierarchy).
 - Read `qa-report.json`: issues, warnings, diagnostics (console/HTTP failures), reference comparison details, interaction results. Note that off-canvas drawers/modals are filtered from overflow errors; treat warnings sensibly:
-  - **Slick carousel `.slick-track` false positive:** `horizontal_overflow_element: <div class="slick-track">` is expected when `.slick-list` has `overflow: hidden` and the page itself has no horizontal scrollbar.
-  - **Known Header QA false positives:** `bad_link: javascript:void(0);` on currency/language dropdown triggers, hidden demo nodes (`reference_text_missing` / mismatched styles for non-visible elements such as `SHOP OUR PRODUCTS`, `Compare 0`), and font-family string normalization differences (`mona sans` vs `mona-sans`).
-  - **Demo popup overlay noise:** `reference_text_missing` warnings for newsletter modal / cookie bar / toast strings come from overlays that were open during demo baseline capture.
-  - **Live Edit styles missing entirely:** if widget/section config styles (`background_color`, `custom_height`, typography, `overflow`, `padding`) do not render at all, check `leoelements_meta` (`WHERE id = <contentId> AND name = '_elementor_css_id_lang_<id_lang>'`) for a stale empty CSS row, and verify that every side of `dimensions` controls (`padding`, `_padding`, `margin`, `_margin`, `_border_width`) is `"0"` rather than `""`.
-  - Console/HTTP warnings from unrelated third-party scripts should be identified as such, not blindly ignored if they affect the section.
-- **Extra computed-style spot checks (beyond exit code):**
-  1. Configured `padding` / `_padding` / `_margin` / `_border_width` values actually compute to their target px values (catches empty-`""` silent drops).
-  2. Sibling horizontal header actions share the same vertical center (`center Y` within `±1px`; catches `inline-flex` baseline `+7px` shifts).
-  3. Centered logos match the section center (`|logoCenter - sectionCenter| <= 1px`) on desktop and mobile.
-  4. Test intermediate laptop viewports (`1400px`, `1280px`, `1200px`) in addition to `1920/768/390` to catch clipping/wrapping between breakpoints.
-  5. Verify `currency`/`language` `opacity` matches the demo and check that the leftmost action does not touch/overlap the hamburger toggle at `390px`.
+  - **Slick carousel checks & false positives:** `horizontal_overflow_element: <div class="slick-track">` is expected when `.slick-list` has `overflow: hidden` and the page itself has no horizontal scrollbar. Always **reload cleanly at each viewport** when measuring Slick carousels (dynamic resizes like `768 -> 390` leave stale slide widths and cause false arrow-overlap screenshots).
+  - **Known Header / Demo QA noise:** `bad_link: javascript:void(0);` on currency/language triggers, hidden demo nodes (`SHOP OUR PRODUCTS`, `Compare 0`), font-family string normalization (`mona sans` vs `mona-sans`), and `reference_text_missing` from demo popup/cookie/toast overlays.
+  - **Live Edit styles missing entirely:** check `leoelements_meta` (`WHERE id = <contentId> AND name = '_elementor_css_id_lang_<id_lang>'`) for a stale empty CSS row, and verify every side of `dimensions` controls (`padding`, `_padding`, `margin`, `_margin`, `_border_width`) is `"0"` rather than `""`.
+  - Identify unrelated third-party console/HTTP warnings explicitly rather than hiding them.
+- **Extra computed-style & breakpoint spot checks (beyond exit code):**
+  1. Configured `padding`/`_padding`/`margin`/`_margin`/`_border_width` values compute to their target px values (catches silent `""` drops).
+  2. Sibling horizontal header actions share the same vertical center (`±1px`); centered logos match section center (`±1px`) on desktop and mobile; `currency`/`language` `opacity` matches the demo and the leftmost action does not touch the hamburger toggle.
+  3. Check extra breakpoints beyond `1920/768/390`: **`1400`, `1280`, `1024`, `992`, `991`, `767`, `375`, `320`** (catches label-hide transitions, Bootstrap `991` vs Elementor `1024` gaps, and narrow-mobile collisions).
+  4. On carousels at `320px`, click through **every slide** to verify vertical centering, zero adjacent-slide peeking behind arrows, computed arrow `left`/`right`, and clear text-to-chevron glyph gap.
 - Check explicitly: broken images/alt, real links (no `#`/placeholder/temp/Figma/demo hotlinks; public Shopify URLs reachable; shop data images real), horizontal overflow/clipping, wrapping/order, default language (`<html lang>`/content), interactions, console errors.
 - For **Figma** sources, document the manual comparison result: sections/elements that match, deviations with measured values; do not claim automated reference parity.
 - If QA FAIL (issues or visible mismatch): `state set --run <run-id> --slug <slug> --hook <hook> --status qa_failed --source-type <type>`; fix only this section via leo-build (re-open source, update blueprint if needed, validate/apply), update checks, rerun QA. Do not move to another section.
