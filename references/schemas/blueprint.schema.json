@@ -15,8 +15,26 @@
         "hosts": { "type": "array", "items": { "type": "string" } },
         "referenceHosts": { "type": "array", "items": { "type": "string" } },
         "url": { "type": "string" },
-        "referencePath": { "type": "string" },
-        "sectionIndex": { "type": "integer" }
+        "referencePath": { "type": "string", "description": "Path to the governing reference.json baseline (demo capture or Figma node export import)." },
+        "sectionIndex": { "type": "integer", "description": "Baseline section index used for QA --ref-section." },
+        "nodeId": { "type": "string" },
+        "nodeUrl": { "type": "string" },
+        "frame": {
+          "type": "object",
+          "properties": { "width": { "type": "integer" }, "height": { "type": "integer" } }
+        },
+        "image": { "type": "string", "description": "Figma exact-node exported image (PNG at 1x matching the frame width), stored in the run reference baseline." },
+        "neighborNotes": { "type": "string", "description": "Spacing/distance notes to the sections above/below/sides in the design source." },
+        "compareViewports": {
+          "type": "array",
+          "description": "Viewports that must be compared against the baseline image (default: all baseline viewports).",
+          "items": { "oneOf": [{ "type": "string" }, { "type": "object", "required": ["name"], "properties": { "name": { "type": "string" }, "width": { "type": "integer" }, "height": { "type": "integer" } } }] }
+        },
+        "responsiveOnlyViewports": {
+          "type": "array",
+          "description": "Viewports checked for responsive usability/technical checks only (no baseline sample image). Figma desktop-only specs normally list tablet/mobile here.",
+          "items": { "oneOf": [{ "type": "string" }, { "type": "object", "required": ["name"], "properties": { "name": { "type": "string" }, "width": { "type": "integer" }, "height": { "type": "integer" } } }] }
+        }
       }
     },
     "target": {

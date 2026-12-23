@@ -1,7 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { openBrowser, profileUrl, resolveViewports } from './browser.mjs';
+import { workspacePaths } from './config.mjs';
 import { collectQaProbeData, preparePageForCapture } from './page-scripts.mjs';
+import { decodePng, diffImages, encodePng } from './pixel-diff.mjs';
+import {
+  buildViewportPlan,
+  computeQaVerdict,
+  normalizeExceptions,
+  QA_STATUS_LABEL,
+} from './qa-eval.mjs';
 import { ensureDir, nowIso, readJson, relativeTo, sleep, writeJson, writeText } from './util.mjs';
 
 function normalize(text) {
@@ -33,16 +41,6 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;');
 }
 
-function isPlaceholderLink(href) {
-  if (!href) return true;
-  try {
-    const parsed = new URL(href);
-    return parsed.protocol === 'javascript:';
-  } catch {
-    return href === '#' || /^javascript:/i.test(href);
-  }
-}
-
 function suspiciousLink(href, attr) {
   const value = String(attr ?? href ?? '').trim();
   if (!value) return 'empty href';
@@ -51,6 +49,33 @@ function suspiciousLink(href, attr) {
   if (/figma\.com\//i.test(value)) return 'Figma URL';
   if (/^(tmp[\\/]|file:|[A-Za-z]:[\\/])/i.test(value)) return 'local/temporary path';
   return null;
+}
+
+function deviationFor(expected, actual) {
+  const asNumber = (value) => {
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    const match = String(value ?? '').trim().match(/^(-?\d+(?:\.\d+)?)(?:\s*px)?$/i);
+    return match ? Number(match[1]) : null;
+  };
+  const e = asNumber(expected);
+  const a = asNumber(actual);
+  if (e !== null && a !== null) {
+    const d = Math.round((a - e) * 100) / 100;
+    const unit = /px/i.test(String(expected)) || /px/i.test(String(actual)) ? 'px' : '';
+    return `${d > 0 ? '+' : ''}${d}${unit}`;
+  }
+  return String(expected) === String(actual) ? '0' : 'khác';
+}
+
+function makeCheck(property, expected, actual, pass, extra = {}) {
+  return {
+    property,
+    expected,
+    actual,
+    deviation: deviationFor(expected, actual),
+    pass,
+    ...extra,
+  };
 }
 
 function loadReferenceDetails(referenceDir, vp) {
@@ -70,46 +95,57 @@ function loadReferenceDetails(referenceDir, vp) {
   };
 }
 
-function compareWithReference({ refBaseline, refDir, refVp, refSectionIndex, localProbe, config }) {
-  if (!refBaseline || !refVp) return null;
-  if (!localProbe?.root?.rect) {
-    return { matched: false, reason: 'Live section was not found at this viewport; reference comparison skipped.', issues: [], warnings: [] };
-  }
-  const tolerance = config.qa?.tolerance || {};
-  const fontTol = tolerance.fontSizePx ?? 1;
-  const geomTol = tolerance.geometryPx ?? 4;
+function resolveReferenceSection({ refDir, refVp, refSectionIndex, localProbe }) {
   const details = loadReferenceDetails(refDir, refVp);
-  const refSections = refVp.sections || [];
-  let refSection = refSectionIndex !== null && refSectionIndex !== undefined
-    ? refSections.find((s) => Number(s.index) === Number(refSectionIndex))
-    : null;
-  if (!refSection && refSectionIndex === null) {
-    // Best-effort match by first meaningful text sample.
-    const firstText = localProbe.textSamples?.[0]?.text;
+  const refSections = Array.isArray(refVp.sections) ? refVp.sections : [];
+  let refSection = null;
+  if (refSectionIndex !== null && refSectionIndex !== undefined) {
+    refSection = refSections.find((s) => Number(s.index) === Number(refSectionIndex)) || null;
+    if (!refSection) {
+      return {
+        refSection: null,
+        details,
+        blocker: {
+          code: 'reference_section_unmatched',
+          message: `Reference section ${refSectionIndex} was not found in baseline viewport ${refVp.name}.`,
+        },
+      };
+    }
+  } else if (refSections.length === 1) {
+    refSection = refSections[0];
+  } else {
+    const firstText = localProbe?.textSamples?.[0]?.text;
     if (firstText) {
       const refT = (details.typography || []).find((t) => normKey(t.text) === normKey(firstText));
       if (refT && refT.sectionIndex !== null && refT.sectionIndex !== undefined) {
-        refSection = refSections.find((s) => Number(s.index) === Number(refT.sectionIndex));
+        refSection = refSections.find((s) => Number(s.index) === Number(refT.sectionIndex)) || null;
       }
     }
+    if (!refSection) {
+      return {
+        refSection: null,
+        details,
+        blocker: {
+          code: 'reference_section_unmatched',
+          message: 'No reference section index/name match; pass --ref-section <index>.',
+        },
+      };
+    }
   }
-  if (!refSection) {
-    return {
-      matched: false,
-      reason: refSectionIndex === null || refSectionIndex === undefined
-        ? 'No reference section index/name match; pass --ref-section <index>.'
-        : `Reference section ${refSectionIndex} not found in viewport ${refVp.name}.`,
-      issues: [],
-      warnings: [{ code: 'reference_section_unmatched', message: 'Could not match a reference section for comparison.' }],
-    };
-  }
+  return { refSection, details, blocker: null };
+}
+
+function compareWithReference({ refVp, refSection, details, localProbe, config }) {
+  const tolerance = config.qa?.tolerance || {};
+  const fontTol = tolerance.fontSizePx ?? 1;
+  const geomTol = tolerance.geometryPx ?? 4;
   const refTypography = (details.typography || []).filter((t) => Number(t.sectionIndex) === Number(refSection.index));
   const localSamples = localProbe.textSamples || [];
   const localByKey = new Map(localSamples.map((s) => [normKey(s.text), s]));
   const issues = [];
   const warnings = [];
   const comparisons = [];
-  const matchedKeys = new Set();
+  const attributeRows = [];
   let matchedCount = 0;
   for (const ref of refTypography) {
     if (!['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'a', 'button'].includes(ref.tag)) continue;
@@ -117,7 +153,6 @@ function compareWithReference({ refBaseline, refDir, refVp, refSectionIndex, loc
     if (!key) continue;
     let local = localByKey.get(key);
     if (!local) {
-      // Allow matching when local text is prefixed/suffixed by small content changes.
       local = localSamples.find((s) => {
         const lk = normKey(s.text);
         return lk && (lk.includes(key.slice(0, 24)) || key.includes(lk.slice(0, 24)));
@@ -133,7 +168,7 @@ function compareWithReference({ refBaseline, refDir, refVp, refSectionIndex, loc
     const checks = [];
     if (expectedSize !== null && actualSize !== null) {
       const diff = Math.abs(expectedSize - actualSize);
-      checks.push({ property: 'fontSize', expected: ref.fontSize, actual: local.fontSize, diffPx: diff, pass: diff <= fontTol });
+      checks.push(makeCheck('fontSize', ref.fontSize, local.fontSize, diff <= fontTol, { diffPx: Math.round(diff * 100) / 100, tolerancePx: fontTol }));
     }
     const checksExtra = [
       ['fontWeight', String(ref.fontWeight), String(local.fontWeight)],
@@ -143,59 +178,161 @@ function compareWithReference({ refBaseline, refDir, refVp, refSectionIndex, loc
     ];
     for (const [property, expected, actual] of checksExtra) {
       if (expected === '' || expected === undefined || expected === null) continue;
-      checks.push({ property, expected, actual, pass: expected === actual });
+      checks.push(makeCheck(property, expected, actual, expected === actual));
     }
     const expH = px(ref.lineHeight);
     const actH = px(local.lineHeight);
     if (expH !== null && actH !== null) {
-      checks.push({ property: 'lineHeight', expected: ref.lineHeight, actual: local.lineHeight, diffPx: Math.abs(expH - actH), pass: Math.abs(expH - actH) <= fontTol });
+      checks.push(makeCheck('lineHeight', ref.lineHeight, local.lineHeight, Math.abs(expH - actH) <= fontTol, { diffPx: Math.round(Math.abs(expH - actH) * 100) / 100, tolerancePx: fontTol }));
     }
     for (const check of checks) {
+      attributeRows.push({
+        viewport: refVp.name,
+        text: ref.text.slice(0, 80),
+        tag: ref.tag,
+        property: check.property,
+        expected: check.expected,
+        actual: check.actual,
+        deviation: check.deviation,
+        pass: check.pass,
+        code: check.pass ? null : 'reference_style_mismatch',
+      });
       if (!check.pass) {
         issues.push({
           code: 'reference_style_mismatch',
+          category: 'fidelity',
           message: `"${ref.text.slice(0, 50)}" ${check.property}: expected ${check.expected}, got ${check.actual}`,
-          text: ref.text,
+          text: ref.text.slice(0, 80),
+          tag: ref.tag,
           property: check.property,
           expected: check.expected,
           actual: check.actual,
-          viewport: refVp.name,
+          deviation: check.deviation,
         });
       }
     }
     comparisons.push({ text: ref.text.slice(0, 80), tag: ref.tag, matched: true, checks });
   }
-  // Geometry / background comparison on the section root.
-  const refHeight = Number(refSection.rect.height);
+  const refHeight = Number(refSection.rect?.height);
   const localHeight = Number(localProbe.root.rect.height);
   if (Number.isFinite(refHeight) && Number.isFinite(localHeight)) {
     const diff = Math.abs(refHeight - localHeight);
     const allowed = Math.max(geomTol, refHeight * 0.03);
-    const item = { property: 'sectionHeight', expected: refHeight, actual: localHeight, diffPx: Math.round(diff * 100) / 100, pass: diff <= allowed };
-    comparisons.push({ text: '(section)', tag: 'section', matched: true, checks: [item] });
-    if (!item.pass) {
-      issues.push({ code: 'reference_geometry_mismatch', message: `Section height: expected ~${refHeight}px, got ${localHeight}px (diff ${Math.round(diff * 100) / 100}px).`, property: 'sectionHeight', expected: refHeight, actual: localHeight, viewport: refVp.name });
+    const check = makeCheck('sectionHeight', `${refHeight}px`, `${localHeight}px`, diff <= allowed, {
+      diffPx: Math.round(diff * 100) / 100,
+      tolerancePx: Math.round(allowed * 100) / 100,
+    });
+    comparisons.push({ text: '(section)', tag: 'section', matched: true, checks: [check] });
+    attributeRows.push({
+      viewport: refVp.name,
+      text: '(section)',
+      tag: 'section',
+      property: 'sectionHeight',
+      expected: check.expected,
+      actual: check.actual,
+      deviation: check.deviation,
+      pass: check.pass,
+      code: check.pass ? null : 'reference_geometry_mismatch',
+    });
+    if (!check.pass) {
+      issues.push({
+        code: 'reference_geometry_mismatch',
+        category: 'fidelity',
+        message: `Section height: expected ~${refHeight}px, got ${localHeight}px (diff ${Math.round(diff * 100) / 100}px).`,
+        property: 'sectionHeight',
+        expected: check.expected,
+        actual: check.actual,
+        deviation: check.deviation,
+      });
     }
   }
   if (refSection.backgroundColor && refSection.backgroundColor !== 'rgba(0, 0, 0, 0)') {
     const refBg = colorKey(refSection.backgroundColor);
-    // The live probe reports root background indirectly; collect it from computed style if absent.
     const localBg = localProbe.root.backgroundColor ? colorKey(localProbe.root.backgroundColor) : null;
     if (localBg && refBg !== localBg) {
-      issues.push({ code: 'reference_background_mismatch', message: `Section background: expected ${refSection.backgroundColor}, got ${localProbe.root.backgroundColor}.`, property: 'backgroundColor', expected: refSection.backgroundColor, actual: localProbe.root.backgroundColor, viewport: refVp.name });
+      const check = makeCheck('backgroundColor', refSection.backgroundColor, localProbe.root.backgroundColor, false);
+      attributeRows.push({
+        viewport: refVp.name,
+        text: '(section)',
+        tag: 'section',
+        property: 'backgroundColor',
+        expected: check.expected,
+        actual: check.actual,
+        deviation: check.deviation,
+        pass: false,
+        code: 'reference_background_mismatch',
+      });
+      issues.push({
+        code: 'reference_background_mismatch',
+        category: 'fidelity',
+        message: `Section background: expected ${refSection.backgroundColor}, got ${localProbe.root.backgroundColor}.`,
+        property: 'backgroundColor',
+        expected: check.expected,
+        actual: check.actual,
+        deviation: check.deviation,
+      });
     }
   }
   return {
-    matched: true,
     viewport: refVp.name,
     refSectionIndex: refSection.index,
-    refSectionName: refSection.name,
-    refScreenshot: refSection.screenshot?.relativePath || null,
+    refSectionName: refSection.name || '',
+    refSectionRect: refSection.rect || null,
     matchedTypography: matchedCount,
     referenceTypographyCount: refTypography.length,
     comparisons,
+    attributeRows,
     issues,
     warnings,
+  };
+}
+
+function comparePixels({ refDir, refVp, refSection, liveShotFile, outDir, viewportName, threshold }) {
+  const shot = refSection?.screenshot;
+  if (!shot || !shot.relativePath) {
+    return { blocker: { code: 'baseline_image_missing', message: 'Reference section has no baseline screenshot to compare pixels against.' }, pixel: null };
+  }
+  const refFile = path.resolve(refDir, shot.relativePath);
+  if (!fs.existsSync(refFile)) {
+    return { blocker: { code: 'baseline_image_missing', message: `Baseline section image not found: ${shot.relativePath}` }, pixel: null };
+  }
+  let expected;
+  let actual;
+  try {
+    expected = decodePng(fs.readFileSync(refFile));
+    actual = decodePng(fs.readFileSync(liveShotFile));
+  } catch (error) {
+    return { blocker: { code: 'baseline_image_unreadable', message: `Cannot compare pixels: ${error.message}` }, pixel: null };
+  }
+  if (Number.isFinite(Number(refVp.width)) && expected.width !== Number(refVp.width)) {
+    return {
+      blocker: {
+        code: 'baseline_image_width_mismatch',
+        message: `Baseline section image width ${expected.width}px does not match baseline viewport width ${refVp.width}px; images are not resized to force a match.`,
+      },
+      pixel: null,
+    };
+  }
+  const diff = diffImages(expected, actual, { threshold, buildDiff: true });
+  const compareDir = path.join(outDir, 'compare');
+  ensureDir(compareDir);
+  const refCopy = path.join(compareDir, `${viewportName}-reference.png`);
+  const liveCopy = path.join(compareDir, `${viewportName}-live.png`);
+  const diffFile = path.join(compareDir, `${viewportName}-diff.png`);
+  fs.copyFileSync(refFile, refCopy);
+  fs.copyFileSync(liveShotFile, liveCopy);
+  fs.writeFileSync(diffFile, encodePng(diff.diffImage));
+  const { diffImage, ...metrics } = diff;
+  return {
+    blocker: null,
+    pixel: {
+      ...metrics,
+      artifacts: {
+        reference: relativeTo(outDir, refCopy),
+        live: relativeTo(outDir, liveCopy),
+        diff: relativeTo(outDir, diffFile),
+      },
+    },
   };
 }
 
@@ -311,6 +448,31 @@ async function runInteractionChecks(session, checks, viewportName) {
   return results;
 }
 
+function loadBlueprintViewportDecls(config, runId) {
+  if (!runId) return {};
+  try {
+    const blueprint = readJson(workspacePaths(config, runId).blueprint, null);
+    if (!blueprint) return {};
+    const ds = blueprint.designSource || {};
+    const expectations = blueprint.expectations || {};
+    const fidelity = expectations.fidelity || {};
+    return {
+      compare: ds.compareViewports ?? fidelity.compareViewports ?? null,
+      responsive: ds.responsiveOnlyViewports ?? fidelity.responsiveOnlyViewports ?? null,
+    };
+  } catch {
+    return {};
+  }
+}
+
+function markAcceptedRows(rows, acceptedIssues) {
+  return (rows || []).map((row) => {
+    if (row.pass) return { ...row, accepted: false };
+    const hit = (acceptedIssues || []).find((a) => a.code === row.code && (!a.property || a.property === row.property) && (!a.text || a.text === row.text));
+    return hit ? { ...row, accepted: true, exception: hit.exception } : { ...row, accepted: false };
+  });
+}
+
 export async function runQa(config, options) {
   const outDir = path.resolve(options.outDir);
   ensureDir(outDir);
@@ -318,14 +480,39 @@ export async function runQa(config, options) {
   const selector = options.selector || null;
   const referencePath = options.referencePath ? path.resolve(options.referencePath) : null;
   const refDir = referencePath ? path.dirname(referencePath) : null;
-  const refBaseline = referencePath ? readJson(referencePath) : null;
+  let refBaseline = null;
+  let baselineMissing = false;
+  if (referencePath) {
+    try {
+      refBaseline = fs.existsSync(referencePath) ? readJson(referencePath) : null;
+      if (!refBaseline) baselineMissing = true;
+    } catch {
+      refBaseline = null;
+      baselineMissing = true;
+    }
+  }
+  const technicalOnly = Boolean(options.technicalOnly) || !referencePath;
+  const effectiveBaseline = technicalOnly ? null : refBaseline;
   let viewports = resolveViewports(config, { viewports: options.viewports });
-  if (!options.viewports && refBaseline?.viewports?.length) {
-    viewports = refBaseline.viewports.map((v) => ({ name: v.name, width: v.width, height: v.height }));
+  if (!options.viewports && effectiveBaseline?.viewports?.length) {
+    viewports = effectiveBaseline.viewports.map((v) => ({ name: v.name, width: v.width, height: v.height }));
   }
   const refSectionIndex = options.refSection !== undefined && options.refSection !== null && options.refSection !== ''
     ? Number(options.refSection)
     : null;
+  const blueprintDecls = loadBlueprintViewportDecls(config, options.runId);
+  const declaredCompare = options.compareViewports ?? blueprintDecls.compare ?? null;
+  const declaredResponsive = options.responsiveViewports ?? blueprintDecls.responsive ?? null;
+  const plan = buildViewportPlan({
+    requestedViewports: viewports,
+    baseline: effectiveBaseline,
+    declaredCompare,
+    declaredResponsive,
+    baselineMissing: Boolean(referencePath && baselineMissing),
+  });
+  const exceptions = normalizeExceptions(options.exceptions);
+  const pixelThreshold = Number.isFinite(Number(options.pixelThreshold)) ? Number(options.pixelThreshold) : 0;
+
   let interactionChecks = options.interactions || [];
   if (options.checksFile) {
     const checks = readJson(path.resolve(options.checksFile));
@@ -341,50 +528,50 @@ export async function runQa(config, options) {
   const viewportResults = [];
   try {
     for (const vp of viewports) {
-      const refVp = refBaseline?.viewports?.find((v) => v.name === vp.name) || refBaseline?.viewports?.find((v) => Number(v.width) === Number(vp.width)) || null;
+      const planVp = plan.viewports.find((v) => v.name === vp.name) || { role: 'unverified', baselineViewport: null, blocker: null };
+      const refVp = effectiveBaseline?.viewports?.find((v) => v.name === vp.name) || null;
       browser.session.resetDiagnostics();
       await browser.session.setViewport(vp.width, vp.height);
       await browser.session.navigate(url, { timeout: options.timeout ?? 60000, settleMs: options.settleMs ?? 1000 });
       await browser.session.evaluate(preparePageForCapture, { args: [{ waitMs: options.waitMs ?? 500 }] });
       await browser.session.evaluate('window.scrollTo(0, 0); true;');
       await sleep(250);
-      let probe;
       let effectiveSelector = selector;
       if (!effectiveSelector && options.sectionId) {
         effectiveSelector = `[data-id="${String(options.sectionId).replace(/"/g, '\\"')}"], .elementor-element-${String(options.sectionId).replace(/[^A-Za-z0-9_-]/g, '')}`;
       }
-      probe = await browser.session.evaluate(collectQaProbeData, { args: [{ selector: effectiveSelector, maxText: options.maxText ?? 220 }] });
+      let probe = await browser.session.evaluate(collectQaProbeData, { args: [{ selector: effectiveSelector, maxText: options.maxText ?? 220 }] });
       if (probe.error && options.sectionId && !selector) {
-        // Fallback: try data-id only.
         probe = await browser.session.evaluate(collectQaProbeData, { args: [{ selector: `[data-id="${String(options.sectionId).replace(/"/g, '\\"')}"]`, maxText: options.maxText ?? 220 }] });
       }
-      const issues = [];
-      const warnings = [];
-      if (probe.error) {
-        issues.push({ code: 'section_not_found', message: probe.error, viewport: vp.name });
-        probe = { url, viewport: { width: vp.width, height: vp.height }, root: null, images: [], links: [], textSamples: [], overflowEls: [], documentOverflow: false };
+      const technicalIssues = [];
+      const technicalWarnings = [];
+      const fidelityIssues = [];
+      const fidelityWarnings = [];
+      const fidelityBlockers = [];
+      if (planVp.blocker) fidelityBlockers.push(planVp.blocker);
+      const sectionFound = !probe.error;
+      if (!sectionFound) {
+        const sectionError = probe.error;
+        fidelityBlockers.push({ code: 'section_not_found', message: sectionError });
+        probe = { error: sectionError, url, viewport: { width: vp.width, height: vp.height }, root: null, images: [], links: [], textSamples: [], overflowEls: [], documentOverflow: false };
       } else {
-        // Broken images
         const broken = (probe.images || []).filter((img) => img.visible && (!img.complete || img.naturalWidth === 0));
         for (const img of broken.slice(0, 20)) {
-          issues.push({ code: 'broken_image', message: `Image failed to load or has no natural size: ${img.src}`, src: img.src, viewport: vp.name });
+          technicalIssues.push({ code: 'broken_image', category: 'technical', message: `Image failed to load or has no natural size: ${img.src}`, src: img.src });
         }
         for (const img of (probe.images || []).filter((i) => i.visible && /^data:/i.test(i.src))) {
-          warnings.push({ code: 'data_uri_image', message: `Image uses a data: URI: ${img.src.slice(0, 80)}…`, viewport: vp.name });
+          technicalWarnings.push({ code: 'data_uri_image', message: `Image uses a data: URI: ${img.src.slice(0, 80)}…` });
         }
-        // Link checks
         for (const link of probe.links || []) {
           const reason = suspiciousLink(link.href, link.hrefAttribute);
-          if (reason) issues.push({ code: 'bad_link', message: `Link "${normalize(link.text).slice(0, 50)}" -> ${link.hrefAttribute || link.href}: ${reason}`, href: link.hrefAttribute || link.href, viewport: vp.name });
+          if (reason) technicalIssues.push({ code: 'bad_link', category: 'technical', message: `Link "${normalize(link.text).slice(0, 50)}" -> ${link.hrefAttribute || link.href}: ${reason}`, href: link.hrefAttribute || link.href });
         }
-        // Overflow
-        if (probe.documentOverflow) issues.push({ code: 'horizontal_overflow_document', message: `Document scrollWidth ${probe.viewport.scrollWidth}px exceeds viewport ${vp.width}px.`, viewport: vp.name });
+        if (probe.documentOverflow) technicalIssues.push({ code: 'horizontal_overflow_document', category: 'technical', message: `Document scrollWidth ${probe.viewport.scrollWidth}px exceeds viewport ${vp.width}px.` });
         for (const el of (probe.overflowEls || []).slice(0, 15)) {
-          // Absolute/fixed off-canvas drawers are common intentional elements; report as warnings unless the element is in normal flow.
-          const list = ['absolute', 'fixed'].includes(el.position) ? warnings : issues;
-          list.push({ code: list === issues ? 'horizontal_overflow_element' : 'offcanvas_overflow_element', message: `<${el.tag} class="${el.classes}"> extends outside viewport: x=${el.rect.x}, width=${el.rect.width}.`, viewport: vp.name, element: el });
+          const list = ['absolute', 'fixed'].includes(el.position) ? technicalWarnings : technicalIssues;
+          list.push({ code: list === technicalIssues ? 'horizontal_overflow_element' : 'offcanvas_overflow_element', category: 'technical', message: `<${el.tag} class="${el.classes}"> extends outside viewport: x=${el.rect.x}, width=${el.rect.width}.`, element: el });
         }
-        // Root background for reference comparison
         if (effectiveSelector) {
           const bg = await browser.session.evaluate((sel) => {
             const el = document.querySelector(sel);
@@ -393,12 +580,11 @@ export async function runQa(config, options) {
           if (bg) probe.root.backgroundColor = bg;
         }
       }
-      const runIdPart = `${vp.name}`;
-      const fullShotFile = path.join(outDir, 'screenshots', `${runIdPart}-full.png`);
+      const fullShotFile = path.join(outDir, 'screenshots', `${vp.name}-full.png`);
       const fullShot = await browser.session.fullPageScreenshot(fullShotFile, { maxHeight: options.maxScreenshotHeight ?? 20000 });
       let sectionShot = null;
-      if (!probe.error && probe.root?.rect) {
-        const sectionFile = path.join(outDir, 'screenshots', `${runIdPart}-section.png`);
+      if (sectionFound && probe.root?.rect) {
+        const sectionFile = path.join(outDir, 'screenshots', `${vp.name}-section.png`);
         sectionShot = await browser.session.screenshotRect(sectionFile, {
           x: 0,
           y: Math.max(0, probe.root.rect.y),
@@ -414,26 +600,93 @@ export async function runQa(config, options) {
         failedRequests: browser.session.failedRequests.slice(-50),
         badResponses: browser.session.responses.filter((r) => r.status >= 400 && !/favicon/i.test(r.url)).slice(-50),
       };
-      if (diagnostics.exceptions.length) warnings.push({ code: 'page_exception', message: `${diagnostics.exceptions.length} uncaught exception(s) in console.`, viewport: vp.name });
-      if (diagnostics.badResponses.length) warnings.push({ code: 'http_error_response', message: `${diagnostics.badResponses.length} HTTP >=400 response(s).`, viewport: vp.name });
+      if (diagnostics.exceptions.length) technicalWarnings.push({ code: 'page_exception', message: `${diagnostics.exceptions.length} uncaught exception(s) in console.` });
+      if (diagnostics.badResponses.length) technicalWarnings.push({ code: 'http_error_response', message: `${diagnostics.badResponses.length} HTTP >=400 response(s).` });
       const interactionResults = interactionChecks.length ? await runInteractionChecks(browser.session, interactionChecks, vp.name) : [];
       for (const result of interactionResults) {
-        if (!result.ok) issues.push({ code: 'interaction_failed', message: `Interaction check "${result.name}" failed: ${result.steps.find((s) => !s.ok)?.detail || 'unknown'}`, viewport: vp.name, check: result });
+        if (!result.ok) {
+          technicalIssues.push({
+            code: 'interaction_failed',
+            category: 'technical',
+            message: `Interaction check "${result.name}" failed: ${result.steps.find((s) => !s.ok)?.detail || 'unknown'}`,
+            check: result,
+          });
+        }
       }
-      const referenceComparison = refBaseline && refVp
-        ? compareWithReference({ refBaseline, refDir, refVp, refSectionIndex, localProbe: probe, config })
-        : null;
-      if (referenceComparison) {
-        issues.push(...referenceComparison.issues.map((i) => ({ ...i, viewport: vp.name })));
-        warnings.push(...referenceComparison.warnings.map((i) => ({ ...i, viewport: vp.name })));
+
+      let referenceComparison = null;
+      let pixel = null;
+      let attributeRows = [];
+      let fidelityStatus = 'NOT_VERIFIED';
+      let pixelPerfect = false;
+      if (planVp.role === 'compare' && sectionFound && effectiveBaseline && refVp) {
+        const resolved = resolveReferenceSection({ refDir, refVp, refSectionIndex, localProbe: probe });
+        if (resolved.blocker) {
+          fidelityBlockers.push(resolved.blocker);
+        } else {
+          referenceComparison = compareWithReference({ refVp, refSection: resolved.refSection, details: resolved.details, localProbe: probe, config });
+          fidelityIssues.push(...referenceComparison.issues);
+          fidelityWarnings.push(...referenceComparison.warnings);
+          attributeRows = [...(referenceComparison.attributeRows || [])];
+          if (sectionShot?.relativePath) {
+            const pixelResult = comparePixels({
+              refDir,
+              refVp,
+              refSection: resolved.refSection,
+              liveShotFile: path.join(outDir, sectionShot.relativePath),
+              outDir,
+              viewportName: vp.name,
+              threshold: pixelThreshold,
+            });
+            if (pixelResult.blocker) {
+              fidelityBlockers.push(pixelResult.blocker);
+            } else {
+              pixel = pixelResult.pixel;
+              pixelPerfect = pixel.identical === true;
+              attributeRows.push({
+                viewport: vp.name,
+                text: '(section image)',
+                tag: 'pixel',
+                property: 'pixelDiff',
+                expected: '0 px (100%)',
+                actual: `${pixel.diffPixels} px (${pixel.matchPercent}%)`,
+                deviation: `${pixel.diffPixels} px`,
+                pass: pixel.identical,
+                code: pixel.identical ? null : 'pixel_diff',
+              });
+              if (!pixel.identical) {
+                const sizeNote = pixel.sizeMatch ? '' : ` Reference image ${pixel.expectedSize.width}x${pixel.expectedSize.height}, live section ${pixel.actualSize.width}x${pixel.actualSize.height} (not resized).`;
+                fidelityIssues.push({
+                  code: 'pixel_diff',
+                  category: 'fidelity',
+                  message: `${pixel.diffPixels} of ${pixel.totalPixels} pixel(s) differ (${pixel.matchPercent}% match, threshold ${pixel.threshold}).${sizeNote}`,
+                  property: 'pixelDiff',
+                  expected: '0 px',
+                  actual: `${pixel.diffPixels} px`,
+                  deviation: `${pixel.diffPixels} px`,
+                  pixel: { diffPixels: pixel.diffPixels, totalPixels: pixel.totalPixels, matchPercent: pixel.matchPercent, sizeMatch: pixel.sizeMatch },
+                });
+              }
+            }
+          } else {
+            fidelityBlockers.push({ code: 'live_section_screenshot_missing', message: 'Live section screenshot could not be captured for pixel comparison.' });
+          }
+          if (!fidelityBlockers.length && pixel) {
+            const hasIssues = fidelityIssues.length > 0;
+            fidelityStatus = hasIssues ? 'DIFF' : (pixelPerfect ? 'MATCH' : 'NOT_VERIFIED');
+          }
+        }
       }
-      // Drop duplicate issue messages produced by container/page diagnostics.
+
       viewportResults.push({
         name: vp.name,
         width: vp.width,
         height: vp.height,
         url,
         selector: effectiveSelector,
+        role: planVp.role,
+        roleReason: planVp.roleReason || null,
+        baselineViewport: planVp.baselineViewport || null,
         screenshot: {
           full: { relativePath: relativeTo(outDir, fullShot.path), ...fullShot },
           section: sectionShot ? { relativePath: sectionShot.relativePath, width: sectionShot.width, height: sectionShot.height } : null,
@@ -442,57 +695,181 @@ export async function runQa(config, options) {
         reference: referenceComparison,
         interactions: interactionResults,
         diagnostics,
-        issues,
-        warnings,
+        technicalIssues,
+        technicalWarnings,
+        fidelityIssues,
+        fidelityWarnings,
+        fidelityBlockers,
+        fidelityStatus,
+        pixel,
+        pixelPerfect,
+        attributeRows,
+        technicalStatus: sectionFound ? (technicalIssues.length ? 'FAIL' : 'PASS') : 'NOT_VERIFIED',
       });
     }
   } finally {
     browser.close();
   }
 
-  const allIssues = viewportResults.flatMap((v) => v.issues.map((i) => ({ viewport: v.name, ...i })));
-  const allWarnings = viewportResults.flatMap((v) => v.warnings.map((i) => ({ viewport: v.name, ...i })));
+  const verdict = computeQaVerdict({
+    mode: plan.mode,
+    globalBlockers: plan.globalBlockers,
+    globalWarnings: plan.warnings,
+    exceptions,
+    viewports: viewportResults.map((vp) => ({
+      name: vp.name,
+      role: vp.role,
+      technicalStatus: vp.technicalStatus,
+      technicalIssues: vp.technicalIssues,
+      fidelityStatus: vp.fidelityStatus,
+      fidelityIssues: vp.fidelityIssues,
+      fidelityBlockers: vp.fidelityBlockers,
+      pixelPerfect: vp.pixelPerfect,
+    })),
+  });
+  const verdictByName = new Map(verdict.viewports.map((vp) => [vp.name, vp]));
+
+  const reportViewports = viewportResults.map((vp) => {
+    const v = verdictByName.get(vp.name);
+    const acceptedIssues = v?.acceptedIssues || [];
+    const attributeRows = markAcceptedRows(vp.attributeRows, acceptedIssues);
+    const issues = [
+      ...(v?.technicalIssues || []).map((i) => ({ viewport: vp.name, ...i })),
+      ...(v?.fidelityIssues || []).map((i) => ({ viewport: vp.name, ...i })),
+    ];
+    const warnings = [
+      ...vp.technicalWarnings.map((i) => ({ viewport: vp.name, ...i })),
+      ...vp.fidelityWarnings.map((i) => ({ viewport: vp.name, ...i })),
+    ];
+    return {
+      name: vp.name,
+      width: vp.width,
+      height: vp.height,
+      url: vp.url,
+      selector: vp.selector,
+      role: vp.role,
+      roleReason: vp.roleReason,
+      baselineViewport: vp.baselineViewport,
+      screenshot: vp.screenshot,
+      root: vp.probe.error ? null : {
+        tag: vp.probe.root.tag,
+        rect: vp.probe.root.rect,
+        sectionCount: vp.probe.root.sectionCount,
+        textSnippet: vp.probe.root.textSnippet,
+        backgroundColor: vp.probe.root.backgroundColor || null,
+      },
+      counts: {
+        images: vp.probe.images?.length || 0,
+        links: vp.probe.links?.length || 0,
+        textSamples: vp.probe.textSamples?.length || 0,
+      },
+      overflowEls: vp.probe.overflowEls || [],
+      reference: vp.reference,
+      interactions: vp.interactions,
+      diagnostics: vp.diagnostics,
+      technical: { status: v?.technicalStatus || 'NOT_VERIFIED', issues: v?.technicalIssues || [] },
+      fidelity: {
+        status: v?.fidelityStatus || 'NOT_VERIFIED',
+        pixel: vp.pixel,
+        artifacts: vp.pixel?.artifacts || null,
+        issues: v?.fidelityIssues || [],
+        acceptedIssues,
+        blockers: v?.fidelityBlockers || [],
+        attributeTable: attributeRows,
+        warnings: vp.fidelityWarnings,
+      },
+      issues,
+      warnings,
+    };
+  });
+
+  const allIssues = reportViewports.flatMap((v) => v.issues);
+  const allWarnings = [
+    ...plan.warnings,
+    ...reportViewports.flatMap((v) => v.warnings),
+  ];
+  const attributeTable = reportViewports.flatMap((v) => v.fidelity.attributeTable || []);
+  const fidelityViewports = reportViewports.map((v) => ({
+    name: v.name,
+    role: v.role,
+    roleReason: v.roleReason,
+    status: v.fidelity.status,
+    pixel: v.fidelity.pixel,
+    reference: v.reference ? {
+      matched: true,
+      refSectionIndex: v.reference.refSectionIndex,
+      refSectionName: v.reference.refSectionName,
+      matchedTypography: v.reference.matchedTypography,
+      referenceTypographyCount: v.reference.referenceTypographyCount,
+      comparisons: v.reference.comparisons,
+      refScreenshot: v.reference.refScreenshot || null,
+    } : null,
+    artifacts: v.fidelity.artifacts,
+    issues: v.fidelity.issues,
+    acceptedIssues: v.fidelity.acceptedIssues,
+    blockers: v.fidelity.blockers,
+    attributeTable: v.fidelity.attributeTable,
+    warnings: v.fidelity.warnings,
+  }));
   const report = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     kind: 'leo-ui-kit.qa-report',
     generatedAt: nowIso(),
-    ok: allIssues.length === 0,
+    mode: plan.mode,
+    ok: verdict.ok,
+    verified: verdict.verified,
+    match100: verdict.match100,
+    statusLabel: verdict.statusLabel,
     url,
     selector,
     outDir,
-    reference: refBaseline ? { path: referencePath, hash: refBaseline.source?.hash || null, refSectionIndex } : null,
+    reference: referencePath ? {
+      path: referencePath,
+      exists: Boolean(refBaseline),
+      hash: refBaseline?.source?.hash || null,
+      sourceType: refBaseline?.source?.type || null,
+      refSectionIndex,
+    } : null,
     summary: {
-      status: allIssues.length ? 'FAIL' : 'PASS',
+      status: verdict.status,
+      statusLabel: verdict.statusLabel,
+      technical: verdict.technical,
+      fidelity: verdict.fidelity,
+      match100: verdict.match100,
       issues: allIssues.length,
       warnings: allWarnings.length,
-      viewports: viewportResults.map((v) => ({ name: v.name, width: v.width, height: v.height, issues: v.issues.length, warnings: v.warnings.length })),
+      blockers: verdict.blockers.length,
+      acceptedExceptions: verdict.acceptedExceptions.length,
+      viewports: reportViewports.map((v) => ({
+        name: v.name,
+        width: v.width,
+        height: v.height,
+        role: v.role,
+        technical: v.technical.status,
+        fidelity: v.fidelity.status,
+        issues: v.issues.length,
+        warnings: v.warnings.length,
+      })),
     },
-    viewports: viewportResults.map((v) => ({
-      name: v.name,
-      width: v.width,
-      height: v.height,
-      url: v.url,
-      selector: v.selector,
-      screenshot: v.screenshot,
-      root: v.probe.error ? null : {
-        tag: v.probe.root.tag,
-        rect: v.probe.root.rect,
-        sectionCount: v.probe.root.sectionCount,
-        textSnippet: v.probe.root.textSnippet,
-        backgroundColor: v.probe.root.backgroundColor || null,
-      },
-      counts: {
-        images: v.probe.images?.length || 0,
-        links: v.probe.links?.length || 0,
-        textSamples: v.probe.textSamples?.length || 0,
-      },
-      overflowEls: v.probe.overflowEls || [],
-      reference: v.reference,
-      interactions: v.interactions,
-      diagnostics: v.diagnostics,
-      issues: v.issues,
-      warnings: v.warnings,
-    })),
+    technical: {
+      status: verdict.technical,
+      issues: verdict.technicalIssues,
+    },
+    fidelity: {
+      status: verdict.fidelity,
+      match100: verdict.match100,
+      baselinePath: referencePath,
+      sourceType: refBaseline?.source?.type || null,
+      refSectionIndex,
+      compareViewports: plan.requiredCompareViewports,
+      responsiveOnlyViewports: plan.responsiveOnlyViewports,
+      blockers: verdict.blockers,
+      acceptedExceptions: verdict.acceptedExceptions,
+      attributeTable,
+      viewports: fidelityViewports,
+    },
+    exceptions: normalizeExceptions(exceptions),
+    viewports: reportViewports,
     issues: allIssues,
     warnings: allWarnings,
   };
@@ -501,56 +878,108 @@ export async function runQa(config, options) {
   return report;
 }
 
- export function buildQaHtml(report, baseDir) {
+export function buildQaHtml(report, baseDir) {
+  const summary = report.summary || {};
+  const status = summary.status || (report.ok ? 'PASS' : 'FAIL');
+  const badgeClass = (value) => {
+    if (value === 'PASS' || value === 'MATCH') return 'PASS';
+    if (value === 'PASS_WITH_EXCEPTIONS') return 'PASS_WITH_EXCEPTIONS';
+    if (value === 'FAIL' || value === 'DIFF') return 'FAIL';
+    return 'NOT_VERIFIED';
+  };
   const img = (rel, label) => {
-    if (!rel) return '<div class="missing">No screenshot</div>';
+    if (!rel) return '<div class="missing">No image</div>';
     return `<figure><figcaption>${escapeHtml(label)}</figcaption><img src="${escapeHtml(rel)}" alt="${escapeHtml(label)}"></figure>`;
   };
-  const issueRows = (items) => items.length
-    ? items.map((i) => `<tr><td>${escapeHtml(i.viewport || '')}</td><td>${escapeHtml(i.code || '')}</td><td>${escapeHtml(i.message || '')}</td></tr>`).join('')
-    : '<tr><td colspan="3">None</td></tr>';
-  const vpSections = report.viewports.map((vp) => {
-    const refShot = vp.reference?.refScreenshot;
+  const issueRows = (items, withCategory = false) => items.length
+    ? items.map((i) => `<tr><td>${escapeHtml(i.viewport || '')}</td>${withCategory ? `<td>${escapeHtml(i.category || '')}</td>` : ''}<td>${escapeHtml(i.code || '')}</td><td>${escapeHtml(i.message || '')}</td></tr>`).join('')
+    : `<tr><td colspan="${withCategory ? 4 : 3}">None</td></tr>`;
+  const attributeRows = (rows) => rows.length
+    ? rows.map((r) => {
+      const result = r.pass ? 'PASS' : (r.accepted ? `PASS (ngoại lệ: ${escapeHtml(r.exception?.reason || '')})` : 'FAIL');
+      return `<tr><td>${escapeHtml(r.viewport || '')}</td><td>${escapeHtml([r.tag, r.text].filter(Boolean).join(' '))}</td><td>${escapeHtml(r.property || '')}</td><td>${escapeHtml(r.expected ?? '')}</td><td>${escapeHtml(r.actual ?? '')}</td><td>${escapeHtml(r.deviation ?? '')}</td><td>${result}</td></tr>`;
+    }).join('')
+    : '<tr><td colspan="7">No attribute comparisons</td></tr>';
+  const blockerRows = (items) => issueRows(items || []);
+  const accepted = report.fidelity?.acceptedExceptions || [];
+  const acceptedTable = accepted.length
+    ? `<h2>Accepted exceptions (user-approved; NOT 100%)</h2><table><thead><tr><th>Viewport</th><th>Code</th><th>Property</th><th>Reason</th><th>Approved by</th></tr></thead><tbody>${accepted.map((a) => `<tr><td>${escapeHtml(a.viewport || '')}</td><td>${escapeHtml(a.code || '')}</td><td>${escapeHtml(a.property || '')}</td><td>${escapeHtml(a.exception?.reason || '')}</td><td>${escapeHtml(a.exception?.approvedBy || '')}</td></tr>`).join('')}</tbody></table>`
+    : '';
+  const globalAttributeTable = report.fidelity?.attributeTable || [];
+  const vpSections = (report.viewports || []).map((vp) => {
+    const artifacts = vp.fidelity?.artifacts || {};
+    const refShot = artifacts.reference
+      || (vp.reference?.refScreenshot && report.reference?.path
+        ? path.relative(baseDir, path.join(path.dirname(report.reference.path), vp.reference.refScreenshot))
+        : null);
+    const liveShot = artifacts.live || vp.screenshot?.section?.relativePath || vp.screenshot?.full?.relativePath;
+    const diffShot = artifacts.diff || null;
+    const pixel = vp.fidelity?.pixel || null;
     const interactions = vp.interactions?.length
       ? `<h4>Interactions</h4><ul>${vp.interactions.map((c) => `<li>${c.ok ? 'PASS' : 'FAIL'} — ${escapeHtml(c.name)}</li>`).join('')}</ul>`
       : '';
     const refBlock = vp.reference?.matched
       ? `<h4>Reference comparison</h4><p>Matched reference section #${vp.reference.refSectionIndex} "${escapeHtml(vp.reference.refSectionName || '')}"; matched typography samples: ${vp.reference.matchedTypography}/${vp.reference.referenceTypographyCount}.</p>`
-      : vp.reference ? `<p>${escapeHtml(vp.reference.reason || 'Reference comparison unavailable.')}</p>` : '<p>No reference baseline supplied; self-checks only.</p>';
+      : vp.fidelity?.blockers?.length
+        ? `<p>${escapeHtml(vp.fidelity.blockers.map((b) => b.message).join(' '))}</p>`
+        : '<p>No reference comparison for this viewport (technical/responsive-only check).</p>';
+    const pixelBlock = pixel
+      ? `<h4>Pixel comparison</h4><p>Diff: <strong>${pixel.diffPixels}</strong> / ${pixel.totalPixels} pixel(s) (${pixel.matchPercent}% match; threshold ${pixel.threshold}). Reference ${pixel.expectedSize.width}x${pixel.expectedSize.height}, live ${pixel.actualSize.width}x${pixel.actualSize.height}; resized: <strong>no</strong>; identical: <strong>${pixel.identical}</strong>.</p>`
+      : '';
+    const rows = vp.fidelity?.attributeTable || [];
     return `<section class="vp">
-      <h2>${escapeHtml(vp.name)} — ${vp.width}x${vp.height}</h2>
+      <h2>${escapeHtml(vp.name)} — ${vp.width}x${vp.height} <span class="badge ${badgeClass(vp.role === 'compare' ? 'PASS' : 'NOT_VERIFIED')}">${escapeHtml(vp.role)}</span></h2>
       <p><a href="${escapeHtml(vp.url)}">${escapeHtml(vp.url)}</a>${vp.selector ? ` — selector <code>${escapeHtml(vp.selector)}</code>` : ''}</p>
+      <p>Technical: <span class="badge ${badgeClass(vp.technical?.status)}">${escapeHtml(vp.technical?.status || '')}</span> · Fidelity: <span class="badge ${badgeClass(vp.fidelity?.status)}">${escapeHtml(vp.fidelity?.status || '')}</span></p>
       <div class="shots">
-        ${refShot ? img(path.relative(baseDir, path.join(path.dirname(report.reference.path), refShot)), 'Reference baseline section') : ''}
-        ${img(vp.screenshot.section?.relativePath || vp.screenshot.full.relativePath, 'Live section')}
+        ${refShot ? img(refShot, 'Reference baseline section') : ''}
+        ${img(liveShot, 'Live section')}
+        ${diffShot ? img(diffShot, 'Diff image (red = differing pixel, orange = size mismatch area)') : ''}
       </div>
+      ${pixelBlock}
       ${refBlock}
       ${interactions}
-      <h4>Issues (${vp.issues.length})</h4><table><thead><tr><th>Viewport</th><th>Code</th><th>Message</th></tr></thead><tbody>${issueRows(vp.issues)}</tbody></table>
-      <h4>Warnings (${vp.warnings.length})</h4><table><thead><tr><th>Viewport</th><th>Code</th><th>Message</th></tr></thead><tbody>${issueRows(vp.warnings)}</tbody></table>
+      <h4>Attribute comparison (expected – actual – deviation)</h4>
+      <table><thead><tr><th>Viewport</th><th>Element</th><th>Property</th><th>Expected</th><th>Actual</th><th>Deviation</th><th>Result</th></tr></thead><tbody>${attributeRows(rows)}</tbody></table>
+      <h4>Issues (${(vp.issues || []).length})</h4><table><thead><tr><th>Viewport</th><th>Category</th><th>Code</th><th>Message</th></tr></thead><tbody>${issueRows(vp.issues || [], true)}</tbody></table>
+      <h4>Warnings (${(vp.warnings || []).length})</h4><table><thead><tr><th>Viewport</th><th>Code</th><th>Message</th></tr></thead><tbody>${issueRows(vp.warnings || [])}</tbody></table>
     </section>`;
   }).join('\n');
+  const blockers = report.fidelity?.blockers || [];
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Leo UI Kit QA Report</title>
 <style>
  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:24px;line-height:1.45;color:#1f2328;background:#fff}
  h1{font-size:22px} h2{font-size:18px;margin-top:28px;border-top:1px solid #ddd;padding-top:16px}
- .status{font-weight:700;padding:4px 10px;border-radius:6px;color:#fff;display:inline-block}
- .PASS{background:#1a7f37}.FAIL{background:#cf222e}
+ .status,.badge{font-weight:700;padding:3px 8px;border-radius:6px;color:#fff;display:inline-block;font-size:12px}
+ .status{font-size:14px;padding:4px 10px}
+ .PASS{background:#1a7f37}.PASS_WITH_EXCEPTIONS{background:#0969da}.FAIL{background:#cf222e}.NOT_VERIFIED{background:#bf8700}
  table{border-collapse:collapse;width:100%;margin:8px 0 16px;font-size:13px} th,td{border:1px solid #d0d7de;padding:6px 8px;text-align:left;vertical-align:top} th{background:#f6f8fa}
- .shots{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap} figure{margin:0;max-width:48%;min-width:260px} figure img{max-width:100%;border:1px solid #d0d7de}
+ .shots{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap} figure{margin:0;max-width:31%;min-width:240px} figure img{max-width:100%;border:1px solid #d0d7de}
  figcaption{font-size:12px;color:#57606a;margin-bottom:4px}
  code{background:#f6f8fa;padding:1px 4px;border-radius:4px}
  .missing{padding:24px;border:1px dashed #aaa;color:#666}
+ .summary{margin:12px 0}.summary span{margin-right:10px}
 </style></head><body>
-<h1>Leo UI Kit — QA report <span class="status ${escapeHtml(report.summary.status)}">${escapeHtml(report.summary.status)}</span></h1>
-<p>Generated ${escapeHtml(report.generatedAt)} · URL <a href="${escapeHtml(report.url)}">${escapeHtml(report.url)}</a> · Issues: ${report.summary.issues} · Warnings: ${report.summary.warnings}</p>
-<p>This report contains automated checks and reference comparisons. Visual review against the supplied design source is still required; do not claim pixel parity when differences remain.</p>
+<h1>Leo UI Kit — QA report <span class="status ${badgeClass(status)}">${escapeHtml(status)}</span> <span class="status ${badgeClass(status)}">${escapeHtml(report.statusLabel || QA_STATUS_LABEL[status] || '')}</span></h1>
+<p>Generated ${escapeHtml(report.generatedAt)} · Mode: <strong>${escapeHtml(report.mode || 'technical-only')}</strong> · URL <a href="${escapeHtml(report.url)}">${escapeHtml(report.url)}</a></p>
+<p class="summary">
+ Technical QA: <span class="badge ${badgeClass(summary.technical)}">${escapeHtml(summary.technical || '')}</span>
+ Design fidelity: <span class="badge ${badgeClass(summary.fidelity)}">${escapeHtml(summary.fidelity || '')}</span>
+ MATCH 100%: <span class="badge ${report.match100 ? 'PASS' : 'NOT_VERIFIED'}">${report.match100 ? 'YES' : 'NO'}</span>
+ Issues: ${summary.issues ?? (report.issues || []).length} · Warnings: ${summary.warnings ?? (report.warnings || []).length} · Blockers: ${summary.blockers ?? blockers.length} · Accepted exceptions: ${summary.acceptedExceptions ?? accepted.length}
+</p>
+<p>MATCH 100% is reported only when every compare viewport has zero differing pixels in the finalized section region/state and technical QA passes. Differences due to fonts or rendering must be documented; an approved difference is reported as PASS WITH EXCEPTIONS, never 100%. Missing baseline, wrong viewport size or a missing section is NOT VERIFIED.</p>
+${blockers.length ? `<h2>Verification blockers (NOT VERIFIED)</h2><table><thead><tr><th>Viewport</th><th>Code</th><th>Message</th></tr></thead><tbody>${blockerRows(blockers)}</tbody></table>` : ''}
+${acceptedTable}
+<h2>Attribute table (expected – actual – deviation)</h2>
+<table><thead><tr><th>Viewport</th><th>Element</th><th>Property</th><th>Expected</th><th>Actual</th><th>Deviation</th><th>Result</th></tr></thead><tbody>${attributeRows(globalAttributeTable)}</tbody></table>
 <h2>All issues</h2>
-<table><thead><tr><th>Viewport</th><th>Code</th><th>Message</th></tr></thead><tbody>${issueRows(report.issues)}</tbody></table>
+<table><thead><tr><th>Viewport</th><th>Category</th><th>Code</th><th>Message</th></tr></thead><tbody>${issueRows(report.issues || [], true)}</tbody></table>
 <h2>All warnings</h2>
-<table><thead><tr><th>Viewport</th><th>Code</th><th>Message</th></tr></thead><tbody>${issueRows(report.warnings)}</tbody></table>
+<table><thead><tr><th>Viewport</th><th>Code</th><th>Message</th></tr></thead><tbody>${issueRows(report.warnings || [])}</tbody></table>
 ${vpSections}
 </body></html>
 `;

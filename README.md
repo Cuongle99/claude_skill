@@ -142,9 +142,10 @@ claude plugin validate .
 agy plugin validate .
 ```
 
-- Unit tests cover the blueprint validator policies (single section, default language, base hash, unknown controls/options, class rules, media URL rules, product template/source/category/scope, module bindings) plus utilities.
+- Unit tests cover the blueprint validator policies (single section, default language, base hash, unknown controls/options, class rules, media URL rules, product template/source/category/scope, module bindings), the QA verdict rules (identical image, 1-pixel diff, wrong viewport, missing baseline, wrong section, Figma desktop-only), PNG pixel diff (no resizing), and utilities.
 - `tests/integration.test.mjs` runs read-only CLI checks against a configured PrestaShop repo when explicitly enabled (`LEO_INTEGRATION=1`); it reads `.leo-ui-kit.json` from the project it is run against.
 - Live write tests require a **user-designated test content/profile**; never test `section apply --apply` against production content without permission. `section apply` defaults to dry-run, always validates before writing (there is no validation bypass flag), and verifies language scope/read-back.
+- QA reports separate technical checks from design fidelity: missing baseline, wrong viewport size or missing section is `NOT_VERIFIED` (exit 3) and cannot become `awaiting_user`; `MATCH 100%` is reported only when every compare viewport has zero differing pixels and technical QA passes. `PASS_WITH_EXCEPTIONS` requires user-approved exceptions and is never 100%.
 
 ## Limits / out of scope
 

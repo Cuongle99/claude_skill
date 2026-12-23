@@ -47,24 +47,27 @@ Blueprint required shape (see `schemas/blueprint.schema.json`):
 }
 ```
 
-## Design reference (demo site / imported files)
+## Design reference (demo site / Figma image / imported files)
 
 - `reference capture --url <url> --slug <slug> [--run <run-id> | --out <dir>] [--viewports desktop=1920x1080,tablet=768x1024,mobile=390x844] [--fresh] [--headed] [--attach-port <port>] [--note "<text>"] [--source-type demo] [--wait-ms <ms>]`
   - Captures an immutable baseline under `<run>/reference/` (or `--out`): `reference.json`, `REFERENCE-REPORT.md`, `screenshots/`, `viewports/*.json`, `assets.json`.
   - If `reference.json` already exists it refuses unless `--fresh` (creates a new sibling `reference-<timestamp>/`).
   - Supports `file://` URLs / local HTML for fixtures. Never stores cookies/tokens.
 - `reference import --html <file> --slug <slug> [...]` — same pipeline for a saved HTML page.
-- `reference import --image <file> --slug <slug> [--note ...]` — copy a manual reference image (no DOM measurements).
+- `reference import --image <file> --slug <slug> [--source-type figma] [--frame <WxH>] [--viewport-name desktop] [--name "<node>"] [--neighbors "<spacing notes>"] [--note ...]` — copy a manual reference image (no DOM measurements). For Figma exact-node exports use `--source-type figma --frame WxH` (PNG at 1x, width == frame width): this stores a `desktop` baseline viewport (section index `0`) with the exported image, frame size and neighbor-spacing notes for automated pixel comparison. Images are never resized.
 - `reference analyze --reference <reference.json> [--viewport <name>] [--section <index>]` — inspect sections; with `--section` returns filtered typography/images/backgrounds/videos/links/controls/outline.
 
 ## QA in a real browser
 
-- `qa run [--url <url> | --html <file>] [--profile <id>] [--selector <css> | --section-id <id>] [--reference <reference.json>] [--ref-section <index>] [--viewports ...] [--checks <file>] [--run <run-id> | --out <dir>]`
+- `qa run [--url <url> | --html <file>] [--profile <id>] [--selector <css> | --section-id <id>] [--reference <reference.json>] [--ref-section <index>] [--viewports ...] [--compare-viewports <names>] [--responsive-viewports <names>] [--exceptions <file>] [--pixel-threshold <n>] [--technical-only] [--checks <file>] [--run <run-id> | --out <dir>]`
   - Without `--url`, opens `baseUrl` + profile preview query. With `--profile`, uses `previewUrlTemplate` from config.
-  - With `--reference` and no `--viewports`, reuses the baseline viewports. `--ref-section` is the baseline section index for comparison (desktop reference frame for Figma comes from the spec; demo site uses its baseline index).
-  - Outputs `qa-report.json`, `qa-report.html`, and screenshots. Exit 0 = PASS, 2 = FAIL (issues found), 1 = tool error.
+  - With `--reference` and no `--viewports`, reuses the baseline viewports; viewport sizes must equal the baseline (no image resizing). `--ref-section` is the baseline section index (Figma image baseline = `0`). Without `--reference` (or with `--technical-only`) only technical checks run: `mode: technical-only`, fidelity is NOT VERIFIED and the result can never be PASS.
+  - Viewport roles come from `blueprint.designSource.compareViewports`/`responsiveOnlyViewports` (when `--run` is given) or from `--compare-viewports`/`--responsive-viewports`: `compare` viewports are compared pixel-by-pixel + attribute table against the baseline image; `responsive-only` viewports get technical checks only (Figma desktop-only: tablet/mobile are responsive-only and never fail for missing sample images).
+  - Report separates `technical` (images/links/overflow/console/interactions) and `fidelity` (pixel diff, attribute table, blockers). Outputs `qa-report.json`, `qa-report.html`, `screenshots/`, and `compare/<viewport>-{reference,live,diff}.png` (red = differing pixel, orange = non-overlapping area/size mismatch; no resizing).
+  - Exit codes: `0` = PASS or PASS_WITH_EXCEPTIONS · `2` = FAIL · `3` = NOT_VERIFIED (missing baseline / wrong viewport size / section or baseline section image not found / compare viewport not run / technical-only) · `1` = tool error. `PASS` requires technical PASS + fidelity PASS + 0 differing pixels (`match100: true`); `PASS_WITH_EXCEPTIONS` requires technical PASS and only exceptions from `--exceptions <file>` (JSON `{ "exceptions": [{ "viewport": "...", "code": "pixel_diff|reference_style_mismatch|reference_geometry_mismatch|reference_background_mismatch", "reason": "...", "approvedBy": "..." }] }`) approved by the user — reported as pass with exceptions, never 100%.
   - `--checks` JSON: `{"interactions":[{"name":"open menu","actions":[{"type":"click","selector":"..."},{"type":"wait","ms":400},{"type":"expectVisible","selector":"..."}]}]}`. Supported actions: `click`, `hover`, `wait`, `press`, `expectVisible`, `expectHidden`, `expectText` (`contains`/`equals`), `expectAttribute`, `expectCount`, `eval`.
-- `qa report --report <qa-report.json> [--html <out.html>]` — re-print/re-render an existing report.
+- `qa report --report <qa-report.json> [--html <out.html>]` — re-print/re-render an existing report (same exit-code semantics).
+- `state set --status awaiting_user` requires a verified QA report (`summary.status` PASS/PASS_WITH_EXCEPTIONS, `verified: true`) in the run directory; use `--qa-report <path>` to point at a specific report. NOT_VERIFIED / technical-only / FAIL reports are rejected.
 
 ## Assets, products, media, modules, docs
 

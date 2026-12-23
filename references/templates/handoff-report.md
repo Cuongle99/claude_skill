@@ -21,11 +21,14 @@
 
 ## Kiểm tra
 
-- **QA:** `<PASS|FAIL>` — `<qa-report.html/json path>`; viewport đã kiểm: desktop `<width>` (cùng kích thước nguồn), tablet `<width>`, mobile `<width>`.
-- **Kiểm tự động:** ảnh hỏng, link `#`/placeholder, URL ảnh công khai/không hotlink, tràn ngang, ngôn ngữ, console, tương tác `<...>`.
-- **Sai lệch desktop còn lại:** `<chi tiết, mức ảnh hưởng, nguyên nhân>` hoặc "Không thấy sai lệch trong phạm vi đã so sánh; vẫn chưa xác minh ...".
+- **QA tổng thể:** `<PASS | PASS_WITH_EXCEPTIONS | FAIL | NOT_VERIFIED>` — **Technical:** `<PASS|FAIL|NOT_VERIFIED>`, **Design fidelity:** `<PASS|PASS_WITH_EXCEPTIONS|FAIL|NOT_VERIFIED>`, **MATCH 100%:** `<YES|NO>` (chỉ YES khi 0 pixel lệch ở mọi viewport so sánh trong vùng/trạng thái đã chốt + QA kỹ thuật đạt). Report: `<qa/qa-report.html>`, `<qa/qa-report.json>`.
+- **Viewport:** compare `<desktop <width> — đúng kích thước baseline>`; responsive-only `<tablet <width>, mobile <width> — chỉ kiểm tra kỹ thuật/responsive>`.
+- **So khớp ảnh:** pixel lệch `<N/total, matchPercent>` cho từng viewport so sánh; ảnh `<compare/<vp>-reference.png>`, `<compare/<vp>-live.png>`, `<compare/<vp>-diff.png>`; không resize ảnh. Bảng thuộc tính (kỳ vọng – thực tế – độ lệch): `<tóm tắt các dòng FAIL/đáng chú ý, hoặc "tất cả khớp">`.
+- **Kiểm tự động kỹ thuật:** ảnh hỏng, link `#`/placeholder, URL ảnh công khai/không hotlink, tràn ngang, ngôn ngữ, console/HTTP, tương tác `<...>`.
+- **Sai lệch còn lại (desktop):** `<chi tiết, mức ảnh hưởng, nguyên nhân — đặc biệt khác biệt do font/cách render>` hoặc "Không thấy sai lệch trong phạm vi đã so sánh; vẫn chưa xác minh ...".
+- **Ngoại lệ đã được duyệt (nếu có):** `<viewport, code, lý do, người duyệt>` — báo "đạt có ngoại lệ", **không** ghi 100%.
 - **Quyết định responsive (tablet/mobile):** `<cột, thứ tự, font, khoảng cách, crop, ẩn/hiện, lý do>`.
-- **Chưa kiểm chứng / hạn chế:** ...
+- **Chưa kiểm chứng / hạn chế:** `<...>` (không được ghi PASS nếu còn mục chưa xác minh trong viewport so sánh).
 
 ## Dừng chờ duyệt
 

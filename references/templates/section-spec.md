@@ -4,6 +4,9 @@
 - Source type: `figma | demo | mixed | import-html | import-image`
 - Source reference: `<Figma node URL/name OR reference.json path + section index>`
 - Baseline hash / captured at: `<hash>` / `<timestamp>`
+- Baseline image(s) / state: `<reference.json path; section screenshot path per viewport; governing state (slider slide, overlays dismissed)>`
+- Frame size (Figma): `<width x height>`; spacing to surrounding parts: `<gap/padding above, below, sides; parent Auto Layout>`
+- Viewport plan: compare `<desktop=WxH ...>` against baseline image; responsive-only `<tablet=WxH, mobile=WxH ...>` (technical/responsive checks only — never failed for missing sample image)
 - Target profile/hook candidate: `<profile name/id>` → `<hook>` → `<content key/id>`
 - Scope this turn: one section (`<name>`) — other sections listed below are out of scope
 - Governing source per aspect (layout / colors / typography / copy / interactions / responsive):

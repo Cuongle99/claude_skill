@@ -45,8 +45,10 @@ When docs mention another theme name or path, resolve the real theme/paths from 
 
 ## Evidence and honesty
 
-- Every section ends with evidence: runtime snapshot/target, validation result, dry-run/apply result (hashes, backup, revision), asset build if any, QA report path, remaining desktop deviations, responsive decisions and interactions tested.
-- Do not say "identical", "pixel-perfect" or "matches the original" while a visible difference remains. State what differs, at which viewport/state, and why (data, font, asset, control limitation).
+- Every section ends with evidence: runtime snapshot/target, validation result, dry-run/apply result (hashes, backup, revision), asset build if any, QA report path, technical vs design-fidelity QA result, remaining desktop deviations, responsive decisions and interactions tested.
+- QA keeps **technical QA** (broken images, links, overflow, console, interactions) and **design fidelity** (pixel diff + attribute table against a fixed baseline) separate. Missing baseline, wrong viewport size or missing section is **NOT VERIFIED** — it cannot produce a pass or move a section to `awaiting_user`. Demo baselines use fixed captured screenshots per viewport/state; Figma baselines use the exact-node export image at the frame width (desktop-only Figma: tablet/mobile are responsive-only, never failed for missing sample images).
+- Never resize reference or live images to force a match. Record MATCH 100% only when every compare viewport has 0 differing pixels in the finalized region/state and technical QA passes. Font/rendering differences must be stated explicitly; only user-approved differences may be reported as PASS_WITH_EXCEPTIONS (never 100%).
+- Do not say "identical", "pixel-perfect", "MATCH 100%" or "matches the original" while a visible difference remains. State what differs, at which viewport/state, and why (data, font, asset, control limitation).
 - If a tool fails or a check is skipped, say so and what remains unverified. Dry-run is not apply; apply is not QA; QA PASS is not user approval.
 - Reference snapshots are immutable for a run. Capture a new baseline (new run or `--fresh`) rather than overwriting to chase a changed live demo; record which baseline governed the work.
 - A successful demo/Figma match is not a substitute for real purchase behavior (cart, prices, stock, login, variants). Use Leo/PrestaShop modules/widgets and test the real frontend, not static HTML.

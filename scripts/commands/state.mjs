@@ -1,7 +1,60 @@
-import { loadConfig, loadState, saveState } from '../lib/config.mjs';
-import { flagValue, isFlagOn } from '../lib/util.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { loadConfig, loadState, saveState, workspacePaths } from '../lib/config.mjs';
+import { flagValue, isFlagOn, readJson } from '../lib/util.mjs';
 
 const VALID_STATUSES = new Set(['spec_ready', 'blueprint_ready', 'built', 'qa_failed', 'awaiting_user', 'approved']);
+
+function findQaReports(dir) {
+  const results = [];
+  if (!fs.existsSync(dir)) return results;
+  const stack = [dir];
+  while (stack.length) {
+    const current = stack.pop();
+    let entries = [];
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === 'compare' || entry.name === 'screenshots') continue;
+        stack.push(full);
+      } else if (entry.isFile() && entry.name === 'qa-report.json') {
+        results.push(full);
+      }
+    }
+  }
+  return results;
+}
+
+function assertVerifiedQa(config, runId, flags) {
+  const explicit = flagValue(flags, 'qa-report');
+  let reportPath = explicit ? path.resolve(process.cwd(), explicit) : null;
+  if (!reportPath) {
+    if (!runId) {
+      throw new Error('Cannot set status awaiting_user without QA: run leo-qa with --run <run-id> first (or pass --qa-report <path>).');
+    }
+    const reports = findQaReports(workspacePaths(config, runId).run)
+      .map((file) => ({ file, mtime: fs.statSync(file).mtimeMs }))
+      .sort((a, b) => b.mtime - a.mtime);
+    reportPath = reports[0]?.file || null;
+  }
+  if (!reportPath || !fs.existsSync(reportPath)) {
+    throw new Error(`Cannot set status awaiting_user: no QA report found for run "${runId || '(none)'}". Run leo-qa first; a missing baseline cannot produce a passing result.`);
+  }
+  const report = readJson(reportPath);
+  const status = report?.summary?.status;
+  const verified = report?.verified === true || (report?.mode === 'full' && (status === 'PASS' || status === 'PASS_WITH_EXCEPTIONS'));
+  if (!verified || !(status === 'PASS' || status === 'PASS_WITH_EXCEPTIONS')) {
+    const blockers = (report?.fidelity?.blockers || []).map((b) => b.code).join(', ');
+    const detail = blockers || report?.summary?.fidelity || report?.summary?.technical || 'not verified';
+    throw new Error(`Cannot set status awaiting_user: QA report "${reportPath}" is "${status || 'unknown'}" (${detail}). Only a verified PASS or PASS_WITH_EXCEPTIONS report (full mode with baseline) can move to awaiting_user; fix the section and re-run leo-qa.`);
+  }
+  return reportPath;
+}
 
 export function stateCommand(positionals, flags, context) {
   const action = positionals[0] || 'show';
@@ -37,6 +90,7 @@ export function stateCommand(positionals, flags, context) {
         throw new Error(`Active section "${current.slug}" is ${current.status} and was not explicitly approved. Finish it, get explicit approval (state approve), or ask the user whether to switch sections before passing --allow-new.`);
       }
     }
+    if (status === 'awaiting_user') assertVerifiedQa(config, runId, flags);
     const now = new Date().toISOString();
     state.activeSection = {
       ...(current && current.runId === runId && current.slug === slug ? current : {}),

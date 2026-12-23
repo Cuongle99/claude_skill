@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRun, loadConfig, workspacePaths } from '../lib/config.mjs';
-import { captureReference, toFileUrl } from '../lib/reference.mjs';
+import { captureReference, referenceHash, toFileUrl } from '../lib/reference.mjs';
 import {
   compactTimestamp,
   ensureDir,
@@ -111,34 +111,100 @@ export async function referenceCommand(positionals, flags, context) {
       const existing = ensureNotExistingBaseline(dir, flags);
       dir = existing.dir;
       ensureDir(path.join(dir, 'screenshots'));
-      const dest = path.join(dir, 'screenshots', 'manual-reference-image.png');
+      const extension = path.extname(imagePath).toLowerCase() || '.png';
+      const imageRel = `screenshots/manual-reference-image${extension}`;
+      const dest = path.join(dir, imageRel);
       fs.copyFileSync(imagePath, dest);
       const dims = imageDimensions(imagePath);
+      const frameRaw = flagValue(flags, 'frame');
+      let frame = null;
+      if (frameRaw) {
+        const match = String(frameRaw).trim().match(/^(\d+)\s*[xX]\s*(\d+)$/);
+        if (!match) throw new Error(`Invalid --frame "${frameRaw}". Use WIDTHxHEIGHT, e.g. 1440x900.`);
+        frame = { width: Number(match[1]), height: Number(match[2]) };
+      }
+      if (!frame && dims.width && dims.height) frame = { width: dims.width, height: dims.height };
+      const viewportName = flagValue(flags, 'viewport-name', 'desktop') || 'desktop';
+      const nodeId = flagValue(flags, 'node-id') || null;
+      const nodeUrl = flagValue(flags, 'node-url') || null;
+      const neighbors = flagValue(flags, 'neighbors') || null;
+      const nodeName = flagValue(flags, 'name') || path.basename(imagePath);
+      const hasSize = Boolean(dims.width && dims.height && frame);
+      const manualSection = hasSize ? {
+        index: 0,
+        kind: sourceType === 'figma' ? 'figma-node' : 'image',
+        tag: 'figure',
+        id: '',
+        classes: nodeName,
+        name: nodeName,
+        rect: { x: 0, y: 0, width: dims.width, height: dims.height },
+        screenshot: { relativePath: imageRel, width: dims.width, height: dims.height },
+      } : null;
+      const defaultNote = sourceType === 'figma'
+        ? 'Figma node export image; desktop frame is the only image reference (tablet/mobile are responsive-only unless separate exports are supplied). Record frame size and spacing to surrounding sections in source.frame/source.neighbors and blueprint.designSource.'
+        : 'Manual reference image; measurements must be taken by the agent from the image.';
+      const manualViewports = hasSize ? [{
+        name: viewportName,
+        width: frame.width,
+        height: frame.height,
+        scrollWidth: dims.width,
+        scrollHeight: dims.height,
+        hasHorizontalOverflow: false,
+        sections: [manualSection],
+        imagesCount: 0,
+        backgroundsCount: 0,
+        videosCount: 0,
+        linksCount: 0,
+        controlsCount: 0,
+        typographyCount: 0,
+        screenshot: { relativePath: imageRel, width: dims.width, height: dims.height },
+        detailsFiles: {},
+        diagnostics: {},
+      }] : [];
+      const source = {
+        type: sourceType,
+        slug,
+        url: path.basename(imagePath),
+        host: null,
+        title: nodeName,
+        capturedAt: new Date().toISOString(),
+        note: flagValue(flags, 'note', defaultNote),
+        nodeId,
+        nodeUrl,
+        frame: frame || null,
+        imageSize: dims.width && dims.height ? { width: dims.width, height: dims.height } : null,
+        neighbors,
+        localOnly: true,
+      };
       const baseline = {
         schemaVersion: 1,
         kind: 'leo-ui-kit.reference-baseline',
-        source: {
-          type: 'import-image',
-          slug,
-          url: path.basename(imagePath),
-          host: null,
-          title: path.basename(imagePath),
-          capturedAt: new Date().toISOString(),
-          note: flagValue(flags, 'note', 'Manual reference image; measurements must be taken by the agent from the image.'),
-          localOnly: true,
-        },
-        viewports: [],
-        manualImage: { path: 'screenshots/manual-reference-image.png', ...dims },
+        source,
+        viewports: manualViewports,
+        manualImage: { path: imageRel, ...dims },
         assets: [],
-        notes: ['Imported reference image only; no DOM/computed style was captured.'],
+        notes: [
+          'Imported reference image only; no DOM/computed style was captured. Pixel comparison requires a PNG exported at 1x matching the frame/viewport width (images are never resized to force a match).',
+          ...(neighbors ? [`Spacing/neighbor notes: ${neighbors}`] : []),
+        ],
       };
-      baseline.source.hash = compactTimestamp();
+      source.hash = referenceHash({ source: baseline.source, viewports: baseline.viewports, assets: baseline.assets });
       writeJson(path.join(dir, 'reference.json'), baseline);
-      const out = { action: 'reference.import', dir, runId, baselinePath: path.join(dir, 'reference.json'), manualImage: baseline.manualImage };
+      const out = {
+        action: 'reference.import',
+        dir,
+        runId,
+        baselinePath: path.join(dir, 'reference.json'),
+        manualImage: baseline.manualImage,
+        viewports: manualViewports.map((v) => ({ name: v.name, width: v.width, height: v.height, sections: v.sections.length })),
+        frame: baseline.source.frame,
+        hash: source.hash,
+      };
       if (context.json) console.log(JSON.stringify(out, null, 2));
       else {
         console.log(`Imported reference image baseline: ${out.baselinePath}`);
         if (runId) console.log(`Run: ${runId}`);
+        if (baseline.source.frame) console.log(`Frame/viewport: ${viewportName} ${baseline.source.frame.width}x${baseline.source.frame.height}`);
       }
       return 0;
     }

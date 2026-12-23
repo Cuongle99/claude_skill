@@ -21,9 +21,16 @@ This phase does **not** write layout, product templates, media uploads or module
 ## 1A. Figma source
 
 1. Open the **exact node** in the Figma tab the user has open (if you cannot access the node, stop and ask; do not invent numbers). Inspect the parent frame, preceding/following/sibling nodes, Auto Layout gap/padding, constraints, typography, fills, strokes, effects, variants/prototype states.
-2. Record desktop measurements with confidence. Figma is usually desktop-only: tablet/mobile values are proposals for Live Edit controls, verified later on the frontend.
-3. Do not store Figma credentials/tokens; do not automate via private APIs. If the user supplies screenshots/copies instead, record what is estimated.
-4. Record the node link/name, parent frame, node dimensions, and source timestamp in `spec.md`. Before any later build/fix, re-open that node and update the spec if its values changed.
+2. Record desktop measurements with confidence, plus the **frame size** and the **spacing to surrounding parts** (gap/padding above, below, left/right; parent Auto Layout) in `spec.md`.
+3. **Export the exact node as the baseline image** (Figma → Export → PNG, 1x, width == frame width) and import it into the run's reference baseline:
+   ```bash
+   node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" reference import --image "<node-export.png>" --source-type figma \
+     --slug "<slug>" --run "<run-id>" --frame "<frameWidth>x<frameHeight>" --viewport-name desktop \
+     --name "<node name>" --neighbors "<gap/padding to sections above/below/sides>" --note "<state/context>"
+   ```
+   This creates `<run>/reference/reference.json` with `source.type: "figma"`, `frame`, `imageSize`, `neighbors` and a `desktop` baseline viewport (section index `0`, screenshot = exported image). Do not resize the image later to force a match; export at 1x matching the frame width.
+4. Figma is usually desktop-only: record `compareViewports: ["desktop"]` and `responsiveOnlyViewports: ["tablet","mobile"]` as the viewport plan (desktop compared to the node image; tablet/mobile designed in Live Edit and checked for usability/overflow only, never failed for missing sample images). If Figma supplies real tablet/mobile frames, export each node and add a matching baseline viewport per size.
+5. Do not store Figma credentials/tokens; do not automate via private APIs. If the user supplies screenshots/copies instead, record what is estimated. Record the node link/name, parent frame, node/frame dimensions, baseline path/section index, and source timestamp in `spec.md`. Before any later build/fix, re-open that node and update the spec if its values changed.
 
 ## 1B. Demo site / imported source
 
@@ -31,10 +38,10 @@ This phase does **not** write layout, product templates, media uploads or module
    ```bash
    node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" reference capture --url "<demo-url>" --slug "<slug>" --run "<run-id>"
    ```
-   - Use `--viewports name=WxH,...` when the demo's breakpoints or the user's target sizes differ from defaults. Use `--headed` if needed, `--attach-port <port>` to use the user's already-logged-in browser for a protected demo (explicit agreement), and `--note` to record context. Never bypass login/robots.
-   - **Dismiss popups/overlays first:** before capturing (or when inspecting colors/screenshots), check for newsletter modals, cookie bars, or toast notifications. Semi-transparent dark backdrops corrupt sampled background colors (e.g. `#66320a` instead of true `#fe7c1a`) and cause false `reference_text_missing` QA warnings.
+   - Use `--viewports name=WxH,...` to match the exact QA viewports (desktop/tablet/mobile when the demo renders them); QA must reuse the same sizes because images are compared without resizing. Use `--headed` if needed, `--attach-port <port>` to use the user's already-logged-in browser for a protected demo (explicit agreement), and `--note` to record context. Never bypass login/robots.
+   - **Fix the baseline per viewport/state:** decide the governing state before capturing (initial/finalized state, slider at governing slide, after fonts/images load) and dismiss popups/overlays first: newsletter modals, cookie bars, or toast notifications corrupt sampled colors (e.g. `#66320a` instead of true `#fe7c1a`) and cause false `reference_text_missing` QA warnings. Baseline section screenshots (`screenshots/<viewport>-section-<index>.png`) are the fixed images QA compares; never recapture/replace them to chase differences during QA.
    - For supplied files: `reference import --html <file> --slug <slug> --run <run-id>` or `reference import --image <file> ...`.
-   - If a baseline already exists, it is immutable: use the existing run or `--fresh` (new sibling baseline) after telling the user. Do not overwrite.
+   - If a baseline already exists, it is immutable: use the existing run or `--fresh` (new sibling baseline) after telling the user. Do not overwrite. If only some viewports render real demo layouts, declare the rest as responsive-only in the blueprint instead of comparing them to a guessed image.
 2. Inspect the outcome:
    - Read `reference.json` / `REFERENCE-REPORT.md` and view screenshots with the Read tool at every captured viewport.
    - `reference analyze --reference <path> --viewport <name> --section <index>` for the target section's typography (including `opacity` + ancestor opacity chain alongside `color` — e.g. demo localization buttons often set `color: rgb(0,0,0); opacity: 0.2;` — plus underline details `text-decoration-thickness` and `text-underline-offset` when present), images, backgrounds, videos, links, controls, outline.
@@ -49,6 +56,7 @@ This phase does **not** write layout, product templates, media uploads or module
 Fill `${CLAUDE_PLUGIN_ROOT}/references/templates/section-spec.md` into `<run-dir>/spec.md`:
 
 - Source type/scope/precedence, target hook candidate(s) from a fresh `runtime snapshot` (or note "preflight pending").
+- **Baseline and viewport plan for QA:** baseline path (`reference.json`), `sectionIndex` (`--ref-section`), baseline hash/capture time, exact viewport sizes (`desktop/tablet/mobile`), which viewports must be compared to the baseline image (`compareViewports`) and which are responsive-only (`responsiveOnlyViewports`). For Figma also record frame size and spacing to surrounding sections (`neighborNotes`). For demo record the governing state per viewport (e.g. slider slide, overlays dismissed). These values go into `blueprint.designSource` next.
 - Style table with desktop/tablet/mobile values, source confidence, and **intended Leo control** or SCSS gap. Distinguish parent gap/padding from node spacing (Figma) and measured computed style (demo).
 - Content inventory (static/dynamic, real links, no `#`), media inventory (new vs shop data, staging/upload plan), interactions/states, proposed Section → Column → widget mapping, decisions needed (product template, media upload, module data, conflicts), uncertainties.
 - For banners with background images record desktop height and whether `height=min-height`+`custom_height` is likely needed; never copy desktop height to mobile.

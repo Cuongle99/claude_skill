@@ -71,6 +71,11 @@ If the intended hook has more than one candidate or the profile choice is ambigu
    - For properties with no workable control, list an SCSS gap with a dot-free class in `css_classes`/`_css_classes` and `styleGaps: [{class, target, reason, scssPlan}]`; implement it via **leo-style-fallback** (4-tier SCSS inside `config.paths.themeDir`, never inline styles or `<style>` tags).
    - Copy/content: use real text, real shop URLs (no `#`/placeholder/Figma/temp links — unless the user explicitly instructs `url: "#"` for a specific block, which takes priority under contract source priority #1; document that exception in `decisions.notes` and validate/apply with `--allow-placeholder-links`), correct heading tags/order, alt text, real target URLs from runtime/shop or user. No fake product/cart/account markup.
    - Put the `designSource` metadata (`type`, hosts/reference path/section index) in the blueprint so media/hotlink checks know which demo hosts are forbidden.
+   - **Baseline & QA viewport contract (`designSource`):** record the governing baseline and viewport roles so QA never guesses:
+     - `referencePath`: path to the run's `reference.json` (demo capture or Figma node-export import); `sectionIndex`: baseline section index for `--ref-section` (Figma node export = `0`).
+     - Figma: `image` (exported node PNG, 1x matching frame width), `frame: {width,height}`, `neighborNotes` (spacing to surrounding sections above/below/sides).
+     - `compareViewports`: viewports that must match the baseline image (demo: every captured baseline viewport; Figma desktop-only: `["desktop"]`). `responsiveOnlyViewports`: viewports checked for responsive usability/technical issues only (Figma desktop-only: `["tablet","mobile"]`; never failed for missing sample images). Include the size for each: e.g. `[{ "name": "desktop", "width": 1920, "height": 1080 }]`.
+     - These must match the baseline viewports/sizes; QA refuses to resize and reports `viewport_size_mismatch` / `viewport_missing_in_baseline` as NOT VERIFIED.
 
 ## 3. Write, validate, and present
 
