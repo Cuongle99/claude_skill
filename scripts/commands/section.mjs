@@ -18,6 +18,9 @@ function resolveBackupDir(config, flags, runId) {
 
 export function sectionCommand(positionals, flags, context) {
   const action = positionals[0] || 'apply';
+  if (Object.prototype.hasOwnProperty.call(flags, 'no-validate')) {
+    throw new Error('--no-validate is not supported: section apply always validates the blueprint before dry-run/apply. Fix the validation errors and re-run (use --allow-placeholder-links only for user-approved "#"/"#!" links).');
+  }
   const start = context.startDir || process.cwd();
   const config = loadConfig({ configPath: flagValue(flags, 'config', null), start, required: true });
   const apply = isFlagOn(flags, 'apply');
@@ -29,15 +32,12 @@ export function sectionCommand(positionals, flags, context) {
     const planPath = path.resolve(process.cwd(), planFlag);
     const blueprint = readJson(planPath);
     const runId = flagValue(flags, 'run') || blueprint.runId || null;
-    let validation = null;
-    if (!isFlagOn(flags, 'no-validate')) {
-      validation = evaluateBlueprint(config, blueprint, {
-        allowPlaceholderLinks: isFlagOn(flags, 'allow-placeholder-links'),
-      });
-      if (!validation.ok) {
-        const lines = validation.errors.map((e) => `${e.code} @ ${e.path}: ${e.message}`);
-        throw new Error(`Blueprint failed validation; nothing was written.\n${lines.join('\n')}`);
-      }
+    const validation = evaluateBlueprint(config, blueprint, {
+      allowPlaceholderLinks: isFlagOn(flags, 'allow-placeholder-links'),
+    });
+    if (!validation.ok) {
+      const lines = validation.errors.map((e) => `${e.code} @ ${e.path}: ${e.message}`);
+      throw new Error(`Blueprint failed validation; nothing was written.\n${lines.join('\n')}`);
     }
     const backupDir = resolveBackupDir(config, flags, runId);
     const targetShop = Number(blueprint?.target?.shopId ?? blueprint?.target?.idShop ?? config.shopId);
@@ -55,7 +55,7 @@ export function sectionCommand(positionals, flags, context) {
     const output = {
       action: 'section.apply',
       mode: apply && !dryRun ? 'apply' : 'dry-run',
-      validated: validation ? validation.ok : null,
+      validated: validation.ok,
       validationWarnings: validation?.warnings || [],
       result,
     };

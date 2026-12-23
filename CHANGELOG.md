@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.1 — 2026-12-23
+
+Remove the `section apply --no-validate` validator bypass so validation can never be skipped.
+
+- **`scripts/commands/section.mjs`**: `section apply` now always runs the blueprint validator before dry-run/apply; passing `--no-validate` is rejected with an explicit error (fix the blueprint instead). `validated` in apply output is always `true`.
+- **`references/cli.md`, `references/contract.md`, `references/workflow-state.md`, `skills/leo-build/SKILL.md`, `README.md`**: documented that there is no validation bypass flag; validation errors must be fixed in the blueprint (`--allow-placeholder-links` remains the only downgrade, for user-approved `#`/`#!` links).
+- **`tests/section-apply-guard.test.mjs`**: verifies `--no-validate` is rejected on `section apply`.
+
 ## 0.9.0 — 2026-12-22
 
 Codify Product Card 4th SCSS tier (`_product-item.scss`), `LeoProductCarousel` Live Edit-first rules, `leofeature` icon/badge/QA rules, and static single-slide `LeoSlideshow` anti-flicker defaults.

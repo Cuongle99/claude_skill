@@ -144,7 +144,7 @@ agy plugin validate .
 
 - Unit tests cover the blueprint validator policies (single section, default language, base hash, unknown controls/options, class rules, media URL rules, product template/source/category/scope, module bindings) plus utilities.
 - `tests/integration.test.mjs` runs read-only CLI checks against a configured PrestaShop repo when explicitly enabled (`LEO_INTEGRATION=1`); it reads `.leo-ui-kit.json` from the project it is run against.
-- Live write tests require a **user-designated test content/profile**; never test `section apply --apply` against production content without permission. `section apply` defaults to dry-run, validates before writing, and verifies language scope/read-back.
+- Live write tests require a **user-designated test content/profile**; never test `section apply --apply` against production content without permission. `section apply` defaults to dry-run, always validates before writing (there is no validation bypass flag), and verifies language scope/read-back.
 
 ## Limits / out of scope
 

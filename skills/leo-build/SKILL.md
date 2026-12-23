@@ -20,6 +20,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md`, `${CLAUDE_PLUGIN_ROOT}/refe
    It must exit 0. Validation uses a fresh runtime; if it reports a stale base hash, get a new `runtime snapshot --run <run-id>`:
    - if only unrelated content/sections changed and the target section is unchanged, update `target.baseContentHash` (and any changed target ids from the fresh snapshot) and re-validate;
    - if the target content/section changed unexpectedly, stop and ask the user; never overwrite concurrent work.
+   - There is no validation bypass: `section apply` always validates before dry-run/apply and rejects `--no-validate`. If validation fails, fix the blueprint (or use `--allow-placeholder-links` only for user-approved `#`/`#!` links); never try to skip the validator.
 3. **Re-open the exact design source immediately before editing** (Gate 4):
    - Figma: open the exact node in the user's open tab; compare key measurements/states with `spec.md`/blueprint.
    - Demo site: reopen the immutable baseline (`reference.json`, screenshots, `reference analyze --section ...`) at the current viewport; do not silently switch to a newer live capture.

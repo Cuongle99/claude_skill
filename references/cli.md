@@ -25,7 +25,7 @@ On Windows PowerShell use `node "$env:CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" ...` o
 - `section apply --plan <blueprint.json> [--run <run-id>]` — validates, then **dry-run** by default and shows count/index/hash changes. Add `--apply` to write.
 - `section apply --plan <blueprint.json> [--run <run-id>] --apply` — writes one section through the save path, creates backup + revision, verifies only the target default-language row changed, clears caches. Refuses stale `baseContentHash`.
 - `section rollback --backup <backup.json> [--run <run-id>]` — dry-run; add `--apply` to restore a backup (makes a safety backup first).
-- `section apply` automatically runs the validator; `--no-validate` exists only for debugging and should not be used in the workflow.
+- `section apply` always runs the validator before dry-run/apply; there is no bypass flag (`--no-validate` is rejected). If validation fails, fix the blueprint (or pass `--allow-placeholder-links` only for user-approved `#`/`#!` links).
 
 Blueprint required shape (see `schemas/blueprint.schema.json`):
 
