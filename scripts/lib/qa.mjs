@@ -511,7 +511,8 @@ export async function runQa(config, options) {
     baselineMissing: Boolean(referencePath && baselineMissing),
   });
   const exceptions = normalizeExceptions(options.exceptions);
-  const pixelThreshold = Number.isFinite(Number(options.pixelThreshold)) ? Number(options.pixelThreshold) : 0;
+  const rawPixelThreshold = Number(options.pixelThreshold);
+  const pixelThreshold = Number.isFinite(rawPixelThreshold) ? Math.max(0, rawPixelThreshold) : 0;
 
   let interactionChecks = options.interactions || [];
   if (options.checksFile) {
@@ -642,29 +643,44 @@ export async function runQa(config, options) {
               fidelityBlockers.push(pixelResult.blocker);
             } else {
               pixel = pixelResult.pixel;
-              pixelPerfect = pixel.identical === true;
+              const absoluteDiffPixels = pixel.absoluteDiffPixels ?? pixel.diffPixels ?? 0;
+              const toleranceExceededPixels = pixel.toleranceExceededPixels ?? 0;
+              pixelPerfect = pixel.identical === true
+                && absoluteDiffPixels === 0
+                && pixel.sizeMatch === true
+                && pixel.resized !== true;
               attributeRows.push({
                 viewport: vp.name,
                 text: '(section image)',
                 tag: 'pixel',
                 property: 'pixelDiff',
-                expected: '0 px (100%)',
-                actual: `${pixel.diffPixels} px (${pixel.matchPercent}%)`,
-                deviation: `${pixel.diffPixels} px`,
-                pass: pixel.identical,
-                code: pixel.identical ? null : 'pixel_diff',
+                expected: '0 px absolute (threshold 0, 100% exact)',
+                actual: `${absoluteDiffPixels} px absolute (${pixel.matchPercent}% exact); ${toleranceExceededPixels} px above tolerance (threshold ${pixel.threshold})`,
+                deviation: `${absoluteDiffPixels} px absolute`,
+                pass: pixelPerfect,
+                code: pixelPerfect ? null : 'pixel_diff',
               });
-              if (!pixel.identical) {
+              if (!pixelPerfect) {
                 const sizeNote = pixel.sizeMatch ? '' : ` Reference image ${pixel.expectedSize.width}x${pixel.expectedSize.height}, live section ${pixel.actualSize.width}x${pixel.actualSize.height} (not resized).`;
                 fidelityIssues.push({
                   code: 'pixel_diff',
                   category: 'fidelity',
-                  message: `${pixel.diffPixels} of ${pixel.totalPixels} pixel(s) differ (${pixel.matchPercent}% match, threshold ${pixel.threshold}).${sizeNote}`,
+                  message: `${absoluteDiffPixels} of ${pixel.totalPixels} pixel(s) differ by exact RGBA comparison (threshold 0; ${pixel.matchPercent}% exact match); ${toleranceExceededPixels} pixel(s) above tolerance ${pixel.threshold}.${sizeNote}`,
                   property: 'pixelDiff',
-                  expected: '0 px',
-                  actual: `${pixel.diffPixels} px`,
-                  deviation: `${pixel.diffPixels} px`,
-                  pixel: { diffPixels: pixel.diffPixels, totalPixels: pixel.totalPixels, matchPercent: pixel.matchPercent, sizeMatch: pixel.sizeMatch },
+                  expected: '0 px absolute',
+                  actual: `${absoluteDiffPixels} px absolute`,
+                  deviation: `${absoluteDiffPixels} px absolute`,
+                  pixel: {
+                    absoluteDiffPixels,
+                    toleranceExceededPixels,
+                    toleranceDiffPixels: toleranceExceededPixels,
+                    diffPixels: absoluteDiffPixels,
+                    nonOverlapPixels: pixel.nonOverlapPixels,
+                    totalPixels: pixel.totalPixels,
+                    matchPercent: pixel.matchPercent,
+                    sizeMatch: pixel.sizeMatch,
+                    threshold: pixel.threshold,
+                  },
                 });
               }
             }
@@ -716,6 +732,7 @@ export async function runQa(config, options) {
     globalBlockers: plan.globalBlockers,
     globalWarnings: plan.warnings,
     exceptions,
+    requiredCompareViewports: plan.requiredCompareViewports,
     viewports: viewportResults.map((vp) => ({
       name: vp.name,
       role: vp.role,
@@ -725,6 +742,7 @@ export async function runQa(config, options) {
       fidelityIssues: vp.fidelityIssues,
       fidelityBlockers: vp.fidelityBlockers,
       pixelPerfect: vp.pixelPerfect,
+      pixel: vp.pixel,
     })),
   });
   const verdictByName = new Map(verdict.viewports.map((vp) => [vp.name, vp]));
@@ -771,6 +789,7 @@ export async function runQa(config, options) {
       fidelity: {
         status: v?.fidelityStatus || 'NOT_VERIFIED',
         pixel: vp.pixel,
+        pixelPerfect: vp.pixelPerfect,
         artifacts: vp.pixel?.artifacts || null,
         issues: v?.fidelityIssues || [],
         acceptedIssues,
@@ -881,6 +900,9 @@ export async function runQa(config, options) {
 export function buildQaHtml(report, baseDir) {
   const summary = report.summary || {};
   const status = summary.status || (report.ok ? 'PASS' : 'FAIL');
+  const match100 = report.match100 === true && status === 'PASS';
+  const rawStatusLabel = report.statusLabel || summary.statusLabel || QA_STATUS_LABEL[status] || '';
+  const statusLabel = status === 'PASS' && !match100 ? 'ĐẠT' : rawStatusLabel;
   const badgeClass = (value) => {
     if (value === 'PASS' || value === 'MATCH') return 'PASS';
     if (value === 'PASS_WITH_EXCEPTIONS') return 'PASS_WITH_EXCEPTIONS';
@@ -896,7 +918,7 @@ export function buildQaHtml(report, baseDir) {
     : `<tr><td colspan="${withCategory ? 4 : 3}">None</td></tr>`;
   const attributeRows = (rows) => rows.length
     ? rows.map((r) => {
-      const result = r.pass ? 'PASS' : (r.accepted ? `PASS (ngoại lệ: ${escapeHtml(r.exception?.reason || '')})` : 'FAIL');
+      const result = r.pass ? 'PASS' : (r.accepted ? `PASS_WITH_EXCEPTIONS (ngoại lệ: ${escapeHtml(r.exception?.reason || '')})` : 'FAIL');
       return `<tr><td>${escapeHtml(r.viewport || '')}</td><td>${escapeHtml([r.tag, r.text].filter(Boolean).join(' '))}</td><td>${escapeHtml(r.property || '')}</td><td>${escapeHtml(r.expected ?? '')}</td><td>${escapeHtml(r.actual ?? '')}</td><td>${escapeHtml(r.deviation ?? '')}</td><td>${result}</td></tr>`;
     }).join('')
     : '<tr><td colspan="7">No attribute comparisons</td></tr>';
@@ -924,7 +946,15 @@ export function buildQaHtml(report, baseDir) {
         ? `<p>${escapeHtml(vp.fidelity.blockers.map((b) => b.message).join(' '))}</p>`
         : '<p>No reference comparison for this viewport (technical/responsive-only check).</p>';
     const pixelBlock = pixel
-      ? `<h4>Pixel comparison</h4><p>Diff: <strong>${pixel.diffPixels}</strong> / ${pixel.totalPixels} pixel(s) (${pixel.matchPercent}% match; threshold ${pixel.threshold}). Reference ${pixel.expectedSize.width}x${pixel.expectedSize.height}, live ${pixel.actualSize.width}x${pixel.actualSize.height}; resized: <strong>no</strong>; identical: <strong>${pixel.identical}</strong>.</p>`
+      ? (() => {
+        const absoluteDiffPixels = pixel.absoluteDiffPixels ?? pixel.diffPixels ?? 0;
+        const toleranceExceededPixels = pixel.toleranceExceededPixels ?? pixel.toleranceDiffPixels;
+        const sameSize = pixel.sizeMatch === false ? 'no' : 'yes';
+        const toleranceText = toleranceExceededPixels === undefined || toleranceExceededPixels === null
+          ? 'n/a'
+          : String(toleranceExceededPixels);
+        return `<h4>Pixel comparison</h4><p>Absolute differing pixels (exact RGBA, threshold 0, includes non-overlap): <strong>${absoluteDiffPixels}</strong> / ${pixel.totalPixels} (${pixel.matchPercent}% exact match). Pixels above tolerance (--pixel-threshold ${pixel.threshold}): <strong>${toleranceText}</strong>. Reference ${pixel.expectedSize.width}x${pixel.expectedSize.height}, live ${pixel.actualSize.width}x${pixel.actualSize.height}; same size: <strong>${sameSize}</strong>; resized: <strong>no</strong>; identical: <strong>${pixel.identical ? 'yes' : 'no'}</strong>.</p>`;
+      })()
       : '';
     const rows = vp.fidelity?.attributeTable || [];
     return `<section class="vp">
@@ -963,15 +993,15 @@ export function buildQaHtml(report, baseDir) {
  .missing{padding:24px;border:1px dashed #aaa;color:#666}
  .summary{margin:12px 0}.summary span{margin-right:10px}
 </style></head><body>
-<h1>Leo UI Kit — QA report <span class="status ${badgeClass(status)}">${escapeHtml(status)}</span> <span class="status ${badgeClass(status)}">${escapeHtml(report.statusLabel || QA_STATUS_LABEL[status] || '')}</span></h1>
+<h1>Leo UI Kit — QA report <span class="status ${badgeClass(status)}">${escapeHtml(status)}</span> <span class="status ${badgeClass(status)}">${escapeHtml(statusLabel)}</span></h1>
 <p>Generated ${escapeHtml(report.generatedAt)} · Mode: <strong>${escapeHtml(report.mode || 'technical-only')}</strong> · URL <a href="${escapeHtml(report.url)}">${escapeHtml(report.url)}</a></p>
 <p class="summary">
  Technical QA: <span class="badge ${badgeClass(summary.technical)}">${escapeHtml(summary.technical || '')}</span>
  Design fidelity: <span class="badge ${badgeClass(summary.fidelity)}">${escapeHtml(summary.fidelity || '')}</span>
- MATCH 100%: <span class="badge ${report.match100 ? 'PASS' : 'NOT_VERIFIED'}">${report.match100 ? 'YES' : 'NO'}</span>
+ MATCH 100%: <span class="badge ${match100 ? 'PASS' : 'NOT_VERIFIED'}">${match100 ? 'YES' : 'NO'}</span>
  Issues: ${summary.issues ?? (report.issues || []).length} · Warnings: ${summary.warnings ?? (report.warnings || []).length} · Blockers: ${summary.blockers ?? blockers.length} · Accepted exceptions: ${summary.acceptedExceptions ?? accepted.length}
 </p>
-<p>MATCH 100% is reported only when every compare viewport has zero differing pixels in the finalized section region/state and technical QA passes. Differences due to fonts or rendering must be documented; an approved difference is reported as PASS WITH EXCEPTIONS, never 100%. Missing baseline, wrong viewport size or a missing section is NOT VERIFIED.</p>
+<p>MATCH 100% is reported only when technical QA passes, every required compare viewport was verified against a same-size baseline image, and the <strong>absolute</strong> differing pixel count (exact RGBA comparison at threshold 0, including non-overlapping area) is 0. --pixel-threshold and the “above tolerance” count are diagnostic only and never convert differing pixels into a match. Approved differences are reported as PASS_WITH_EXCEPTIONS, never 100%. Missing baseline, wrong viewport/image size or a missing section is NOT VERIFIED.</p>
 ${blockers.length ? `<h2>Verification blockers (NOT VERIFIED)</h2><table><thead><tr><th>Viewport</th><th>Code</th><th>Message</th></tr></thead><tbody>${blockerRows(blockers)}</tbody></table>` : ''}
 ${acceptedTable}
 <h2>Attribute table (expected – actual – deviation)</h2>

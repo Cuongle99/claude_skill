@@ -148,6 +148,7 @@ export function buildViewportPlan({
     if (!baselineVp) {
       globalBlockers.push({
         code: 'viewport_missing_in_baseline',
+        viewport: name,
         message: `Required compare viewport "${name}" is missing from the reference baseline.`,
       });
       continue;
@@ -155,6 +156,7 @@ export function buildViewportPlan({
     if (!requested.some((vp) => vp.name === name)) {
       globalBlockers.push({
         code: 'baseline_viewport_not_tested',
+        viewport: name,
         message: `Baseline compare viewport "${name}" (${baselineVp.width}x${baselineVp.height}) was not included in this QA run; design fidelity is NOT VERIFIED.`,
       });
     }
@@ -226,10 +228,45 @@ export function applyExceptions(issues, exceptions, viewportName) {
   return { issues: unaccepted, accepted };
 }
 
+function pixelMetricsOf(vp) {
+  const pixel = vp?.pixel;
+  if (!pixel || typeof pixel !== 'object') return null;
+  const rawAbsolute = pixel.absoluteDiffPixels ?? pixel.diffPixels;
+  const absoluteDiffPixels = Number(rawAbsolute);
+  const validAbsolute = Number.isFinite(absoluteDiffPixels) && absoluteDiffPixels >= 0;
+  const sizeMatch = pixel.sizeMatch === true;
+  const identical = pixel.identical === true;
+  const resized = pixel.resized === true;
+  return {
+    known: true,
+    ok: validAbsolute && absoluteDiffPixels === 0 && sizeMatch && identical && !resized,
+    absoluteDiffPixels: validAbsolute ? absoluteDiffPixels : null,
+    sizeMatch,
+    identical,
+    resized,
+  };
+}
+
+/**
+ * Strict pixel-perfect check. When pixel metrics are supplied they must show a
+ * same-size, non-resized comparison with zero absolute differing pixels and
+ * `identical === true`. `--pixel-threshold` / `toleranceExceededPixels` are never
+ * consulted here. Legacy callers that only set `pixelPerfect` remain compatible.
+ */
+function isStrictPixelMatch(vp) {
+  if (vp?.pixelPerfect !== true) return false;
+  if (vp?.sizeMatch === false || vp?.resized === true) return false;
+  if (vp?.absoluteDiffPixels !== undefined && Number(vp.absoluteDiffPixels) !== 0) return false;
+  const metrics = pixelMetricsOf(vp);
+  if (metrics) return metrics.ok;
+  return true;
+}
+
 /**
  * Combine per-viewport technical and fidelity results into separate verdicts and
  * an overall status. A missing baseline / wrong viewport / missing section can
- * never produce PASS.
+ * never produce PASS, and MATCH 100% requires technical PASS plus every required
+ * compare viewport to have same-size images with zero absolute differing pixels.
  */
 export function computeQaVerdict({
   mode,
@@ -237,6 +274,7 @@ export function computeQaVerdict({
   globalBlockers = [],
   globalWarnings = [],
   exceptions = [],
+  requiredCompareViewports = [],
 }) {
   const evaluated = viewports.map((vp) => {
     const technicalIssues = vp.technicalIssues || [];
@@ -246,14 +284,24 @@ export function computeQaVerdict({
 
     const split = applyExceptions(vp.fidelityIssues || [], exceptions, vp.name);
     const blockers = vp.fidelityBlockers || [];
+    const pixelMetrics = pixelMetricsOf(vp);
+    const strictPixelMatch = isStrictPixelMatch(vp);
     let fidelityStatus;
     if (vp.role === 'responsive-only') fidelityStatus = 'RESPONSIVE_ONLY';
     else if (vp.role === 'technical-only') fidelityStatus = 'NOT_VERIFIED';
     else if (vp.role === 'unverified' || blockers.length) fidelityStatus = 'NOT_VERIFIED';
     else if (split.issues.length) fidelityStatus = 'DIFF';
-    else if (split.accepted.length) fidelityStatus = 'PASS_WITH_EXCEPTIONS';
-    else if (vp.fidelityStatus === 'MATCH') fidelityStatus = 'MATCH';
-    else fidelityStatus = vp.fidelityStatus || 'NOT_VERIFIED';
+    else if (pixelMetrics && !pixelMetrics.ok) {
+      // Absolute differing pixels / size mismatch stay DIFF unless a pixel_diff
+      // issue was explicitly accepted by the user as an exception.
+      const pixelAccepted = split.accepted.some((issue) => issue.code === 'pixel_diff');
+      fidelityStatus = pixelAccepted ? 'PASS_WITH_EXCEPTIONS' : 'DIFF';
+    } else if (split.accepted.length) fidelityStatus = 'PASS_WITH_EXCEPTIONS';
+    else if (strictPixelMatch) fidelityStatus = 'MATCH';
+    else if (pixelMetrics) fidelityStatus = pixelMetrics.ok ? 'NOT_VERIFIED' : 'DIFF';
+    else fidelityStatus = vp.fidelityStatus && !['MATCH', 'PASS_WITH_EXCEPTIONS'].includes(vp.fidelityStatus)
+      ? vp.fidelityStatus
+      : 'NOT_VERIFIED';
     return {
       ...vp,
       technicalStatus,
@@ -262,6 +310,7 @@ export function computeQaVerdict({
       acceptedIssues: split.accepted,
       fidelityBlockers: blockers,
       fidelityStatus,
+      strictPixelMatch,
     };
   });
 
@@ -278,6 +327,18 @@ export function computeQaVerdict({
     ...nonResponsive.filter((vp) => vp.role === 'unverified' && !vp.fidelityBlockers.length)
       .map((vp) => ({ code: 'viewport_unverified', message: `Viewport "${vp.name}" could not be verified.`, viewport: vp.name })),
   ];
+  const requiredNames = (Array.isArray(requiredCompareViewports) ? requiredCompareViewports : [])
+    .filter((name) => typeof name === 'string' && name);
+  for (const name of requiredNames) {
+    const compared = nonResponsive.some((vp) => vp.role === 'compare' && vp.name === name);
+    if (!compared && !blockers.some((b) => b.code === 'baseline_viewport_not_tested' && b.viewport === name)) {
+      blockers.push({
+        code: 'baseline_viewport_not_tested',
+        viewport: name,
+        message: `Required compare viewport "${name}" was not compared in this QA run; design fidelity is NOT VERIFIED.`,
+      });
+    }
+  }
   const acceptedExceptions = evaluated.flatMap((vp) => vp.acceptedIssues.map((issue) => ({ viewport: vp.name, ...issue })));
 
   let fidelity;
@@ -296,12 +357,25 @@ export function computeQaVerdict({
   else status = QA_STATUS.PASS;
 
   const compareViewports = nonResponsive.filter((vp) => vp.role === 'compare');
-  const pixelPerfect = compareViewports.length > 0 && compareViewports.every((vp) => vp.pixelPerfect === true);
-  const match100 = status === QA_STATUS.PASS && technical === 'PASS' && fidelity === 'PASS' && pixelPerfect;
+  const comparedNames = new Set(compareViewports.map((vp) => vp.name));
+  const allRequiredCompared = requiredNames.length
+    ? requiredNames.every((name) => comparedNames.has(name))
+    : compareViewports.length > 0;
+  const pixelPerfect = allRequiredCompared
+    && compareViewports.length > 0
+    && compareViewports.every((vp) => vp.strictPixelMatch === true);
+  const match100 = status === QA_STATUS.PASS
+    && technical === 'PASS'
+    && fidelity === 'PASS'
+    && blockers.length === 0
+    && fidelityFailures.length === 0
+    && acceptedExceptions.length === 0
+    && pixelPerfect;
+  const statusLabel = status === QA_STATUS.PASS && !match100 ? 'ĐẠT' : QA_STATUS_LABEL[status];
   const ok = status === QA_STATUS.PASS || status === QA_STATUS.PASS_WITH_EXCEPTIONS;
   return {
     status,
-    statusLabel: QA_STATUS_LABEL[status],
+    statusLabel,
     exitCode: QA_EXIT_CODES[status],
     ok,
     verified: ok,

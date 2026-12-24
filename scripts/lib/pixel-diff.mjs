@@ -173,16 +173,27 @@ export function encodePng(image) {
 /**
  * Compare two decoded or encoded images without resizing either side.
  * Pixels outside the overlapping area count as different (missing/extra area).
+ *
+ * Two separate counts are reported:
+ * - `absoluteDiffPixels` / `absoluteOverlapDiffPixels`: exact RGBA comparison at
+ *   threshold 0, including the non-overlapping area. This is the only count that
+ *   may confirm two images are identical.
+ * - `toleranceExceededPixels` / `overlapToleranceExceededPixels`: pixels whose
+ *   channel delta is greater than `options.threshold` (diagnostic only), plus
+ *   non-overlapping pixels (always structurally different). The threshold never
+ *   hides an absolute difference or makes `identical` true.
  */
 export function diffImages(expectedInput, actualInput, options = {}) {
   const expected = expectedInput?.data && expectedInput?.width ? expectedInput : decodePng(expectedInput);
   const actual = actualInput?.data && actualInput?.width ? actualInput : decodePng(actualInput);
-  const threshold = Number.isFinite(Number(options.threshold)) ? Math.max(0, Number(options.threshold)) : 0;
+  const rawThreshold = Number(options.threshold);
+  const threshold = Number.isFinite(rawThreshold) ? Math.max(0, rawThreshold) : 0;
   const width = Math.max(expected.width, actual.width);
   const height = Math.max(expected.height, actual.height);
   const buildDiff = options.buildDiff !== false;
   const diffData = buildDiff ? Buffer.alloc(width * height * 4) : null;
-  let overlapDiffPixels = 0;
+  let absoluteOverlapDiffPixels = 0;
+  let overlapToleranceExceededPixels = 0;
   let nonOverlapPixels = 0;
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -192,13 +203,17 @@ export function diffImages(expectedInput, actualInput, options = {}) {
       if (inExpected && inActual) {
         const eo = (y * expected.width + x) * 4;
         const ao = (y * actual.width + x) * 4;
-        let changed = false;
+        let exactChanged = false;
+        let exceedsTolerance = false;
         for (let c = 0; c < 4; c += 1) {
-          if (Math.abs(expected.data[eo + c] - actual.data[ao + c]) > threshold) { changed = true; break; }
+          const delta = Math.abs(expected.data[eo + c] - actual.data[ao + c]);
+          if (delta > 0) exactChanged = true;
+          if (delta > threshold) exceedsTolerance = true;
         }
-        if (changed) overlapDiffPixels += 1;
+        if (exactChanged) absoluteOverlapDiffPixels += 1;
+        if (exceedsTolerance) overlapToleranceExceededPixels += 1;
         if (diffData) {
-          if (changed) {
+          if (exactChanged) {
             diffData[diffOffset] = 255; diffData[diffOffset + 1] = 0; diffData[diffOffset + 2] = 0; diffData[diffOffset + 3] = 255;
           } else {
             const a = actual.data[ao];
@@ -218,10 +233,16 @@ export function diffImages(expectedInput, actualInput, options = {}) {
       }
     }
   }
-  const diffPixels = overlapDiffPixels + nonOverlapPixels;
+  const absoluteDiffPixels = absoluteOverlapDiffPixels + nonOverlapPixels;
+  const toleranceExceededPixels = overlapToleranceExceededPixels + nonOverlapPixels;
   const totalPixels = width * height;
   const sizeMatch = expected.width === actual.width && expected.height === actual.height;
-  const matchPercent = totalPixels ? Math.round(((totalPixels - diffPixels) / totalPixels) * 1000000) / 10000 : 100;
+  const identical = sizeMatch && absoluteDiffPixels === 0;
+  const rawMatchPercent = totalPixels ? ((totalPixels - absoluteDiffPixels) / totalPixels) * 100 : 100;
+  // Never let 4-decimal rounding turn a non-zero absolute difference into 100%.
+  const matchPercent = absoluteDiffPixels === 0
+    ? 100
+    : Math.min(99.9999, Math.round(rawMatchPercent * 10000) / 10000);
   return {
     width,
     height,
@@ -231,12 +252,20 @@ export function diffImages(expectedInput, actualInput, options = {}) {
     resized: false,
     threshold,
     totalPixels,
-    overlapDiffPixels,
+    // Absolute (exact RGBA, threshold 0, includes non-overlap).
+    absoluteDiffPixels,
+    absoluteOverlapDiffPixels,
     nonOverlapPixels,
-    diffPixels,
-    diffRatio: totalPixels ? diffPixels / totalPixels : 0,
+    // Tolerance diagnostic (threshold applied; non-overlap always exceeds tolerance).
+    toleranceExceededPixels,
+    toleranceDiffPixels: toleranceExceededPixels,
+    overlapToleranceExceededPixels,
+    // Backwards-compatible names: `diffPixels`/`overlapDiffPixels` now always mean absolute.
+    diffPixels: absoluteDiffPixels,
+    overlapDiffPixels: absoluteOverlapDiffPixels,
+    diffRatio: totalPixels ? absoluteDiffPixels / totalPixels : 0,
     matchPercent,
-    identical: diffPixels === 0,
+    identical,
     diffImage: diffData ? { width, height, data: diffData } : null,
   };
 }

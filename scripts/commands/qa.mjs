@@ -14,6 +14,26 @@ function reportExitCode(report) {
   return report?.ok ? 0 : 2;
 }
 
+function reportStatusDisplay(report) {
+  const summary = report?.summary || {};
+  const status = summary.status || (report?.ok ? 'PASS' : 'FAIL');
+  const match100 = report?.match100 === true && status === 'PASS';
+  let label = summary.statusLabel || report?.statusLabel || QA_STATUS_LABEL[status] || '';
+  // Never print a "MATCH 100%" label when the report does not confirm match100.
+  if (status === 'PASS' && !match100) label = 'ĐẠT';
+  return { status, label, match100 };
+}
+
+function pixelSummaryText(pixel) {
+  if (!pixel) return '';
+  const absoluteDiffPixels = pixel.absoluteDiffPixels ?? pixel.diffPixels ?? 0;
+  const toleranceExceededPixels = pixel.toleranceExceededPixels ?? pixel.toleranceDiffPixels;
+  const toleranceText = toleranceExceededPixels === undefined || toleranceExceededPixels === null
+    ? 'n/a'
+    : String(toleranceExceededPixels);
+  return `absolute diff ${absoluteDiffPixels}/${pixel.totalPixels} px (RGBA threshold 0), above tolerance ${toleranceText} px (threshold ${pixel.threshold}), same size: ${pixel.sizeMatch === true ? 'yes' : 'no'}, identical: ${pixel.identical === true ? 'yes' : 'no'}`;
+}
+
 export async function qaCommand(positionals, flags, context) {
   const action = positionals[0] || 'run';
   const start = context.startDir || process.cwd();
@@ -69,13 +89,17 @@ export async function qaCommand(positionals, flags, context) {
       console.log(JSON.stringify({ action: 'qa.run', report }, null, 2));
     } else {
       const s = report.summary;
-      console.log(`QA ${s.status} (${QA_STATUS_LABEL[s.status] || ''}) — technical ${s.technical}, fidelity ${s.fidelity}, MATCH 100%: ${report.match100 ? 'YES' : 'NO'}`);
+      const display = reportStatusDisplay(report);
+      console.log(`QA ${display.status} (${display.label}) — technical ${s.technical}, fidelity ${s.fidelity}, MATCH 100%: ${display.match100 ? 'YES' : 'NO'}`);
       console.log(`Mode: ${report.mode}; issues: ${s.issues}, blockers: ${s.blockers}, warnings: ${s.warnings}, accepted exceptions: ${s.acceptedExceptions}`);
       console.log(`URL: ${report.url}`);
       console.log(`Report: ${path.join(outDir, 'qa-report.html')}`);
       console.log(`JSON:   ${path.join(outDir, 'qa-report.json')}`);
+      const pixelByViewport = new Map((report.fidelity?.viewports || []).map((v) => [v.name, v.pixel]));
       for (const vp of s.viewports) {
         console.log(`  ${vp.name} ${vp.width}x${vp.height} [${vp.role}]: technical ${vp.technical}, fidelity ${vp.fidelity}, ${vp.issues} issue(s), ${vp.warnings} warning(s)`);
+        const pixel = pixelByViewport.get(vp.name);
+        if (pixel) console.log(`    pixels: ${pixelSummaryText(pixel)}`);
       }
       for (const blocker of report.fidelity.blockers.slice(0, 20)) {
         console.log(`  [BLOCKER][${blocker.viewport || 'global'}] ${blocker.code}: ${blocker.message}`);
@@ -104,8 +128,12 @@ export async function qaCommand(positionals, flags, context) {
       const summary = report.summary || {};
       const issues = report.issues || [];
       const warnings = report.warnings || [];
-      console.log(`QA ${summary.status || (report.ok ? 'PASS' : 'FAIL')} (${summary.statusLabel || ''}) — technical ${summary.technical || 'n/a'}, fidelity ${summary.fidelity || 'n/a'}, MATCH 100%: ${report.match100 ? 'YES' : 'NO'}`);
+      const display = reportStatusDisplay(report);
+      console.log(`QA ${display.status} (${display.label}) — technical ${summary.technical || 'n/a'}, fidelity ${summary.fidelity || 'n/a'}, MATCH 100%: ${display.match100 ? 'YES' : 'NO'}`);
       console.log(`  ${summary.issues ?? issues.length} issue(s), ${summary.warnings ?? warnings.length} warning(s), ${summary.blockers ?? (report.fidelity?.blockers || []).length} blocker(s)`);
+      for (const vp of report.fidelity?.viewports || []) {
+        if (vp.pixel) console.log(`  pixels[${vp.name}]: ${pixelSummaryText(vp.pixel)}`);
+      }
       for (const issue of issues) console.log(`  [ERROR][${issue.viewport || '-'}] ${issue.code}: ${issue.message}`);
       for (const warning of warnings) console.log(`  [WARN][${warning.viewport || '-'}] ${warning.code}: ${warning.message}`);
     }
