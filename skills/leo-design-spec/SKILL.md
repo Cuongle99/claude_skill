@@ -8,7 +8,7 @@ argument-hint: "<Figma node URL | demo site URL | HTML/image path> [--run <run-i
 
 > **Plugin root (`$CLAUDE_PLUGIN_ROOT`)**: every `${CLAUDE_PLUGIN_ROOT}` path and command in this skill means this plugin's root folder — the folder that contains `scripts/leo.mjs`, `references/` and `skills/`. Claude Code sets that variable automatically. In Codex, Antigravity or another agent, set it once before running commands here: `CLAUDE_PLUGIN_ROOT="$(cd "$(dirname "<absolute path to this SKILL.md>")/../.." && pwd)"` (skills live at `<root>/skills/<name>/SKILL.md`; PowerShell: `$env:CLAUDE_PLUGIN_ROOT = (Resolve-Path "<absolute path to this SKILL.md>/../..").Path`).
 
-Read `${CLAUDE_PLUGIN_ROOT}/references/design-sources.md`, `${CLAUDE_PLUGIN_ROOT}/references/contract.md`, `${CLAUDE_PLUGIN_ROOT}/references/workflow-state.md`, and the spec template `${CLAUDE_PLUGIN_ROOT}/references/templates/section-spec.md`. Also read the project's design-analysis guidance if `config.docsDir` has one, plus `runtime snapshot` for profile/hook candidates.
+Read `${CLAUDE_PLUGIN_ROOT}/references/design-sources.md`, `${CLAUDE_PLUGIN_ROOT}/references/contract.md` (if not already read in this session), `${CLAUDE_PLUGIN_ROOT}/references/workflow-state.md`, and the spec template `${CLAUDE_PLUGIN_ROOT}/references/templates/section-spec.md`. Also read the project's design-analysis guidance if `config.docsDir` has one, plus `runtime snapshot` for profile/hook candidates.
 
 This phase does **not** write layout, product templates, media uploads or module data. It may write workspace files (baseline, spec) and update workflow state (`spec_ready`).
 

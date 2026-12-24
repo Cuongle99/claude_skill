@@ -10,7 +10,7 @@ argument-hint: "<Figma node URL | demo site URL | feedback | approval for next s
 
 Read these first (or read the matching `SKILL.md` directly if the Skill tool is unavailable):
 
-- `${CLAUDE_PLUGIN_ROOT}/references/contract.md` — hard rules and source priority.
+- `${CLAUDE_PLUGIN_ROOT}/references/contract.md` — hard rules and source priority (**required**; read it before any phase).
 - `${CLAUDE_PLUGIN_ROOT}/references/workflow-state.md` — states, gates, handoff.
 - `${CLAUDE_PLUGIN_ROOT}/references/design-sources.md` — Figma vs demo site.
 - `${CLAUDE_PLUGIN_ROOT}/references/cli.md` — exact commands.

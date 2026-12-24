@@ -8,7 +8,7 @@ argument-hint: "<menu | slideshow | blog> [inspect | plan/apply]"
 
 > **Plugin root (`$CLAUDE_PLUGIN_ROOT`)**: every `${CLAUDE_PLUGIN_ROOT}` path and command in this skill means this plugin's root folder — the folder that contains `scripts/leo.mjs`, `references/` and `skills/`. Claude Code sets that variable automatically. In Codex, Antigravity or another agent, set it once before running commands here: `CLAUDE_PLUGIN_ROOT="$(cd "$(dirname "<absolute path to this SKILL.md>")/../.." && pwd)"` (skills live at `<root>/skills/<name>/SKILL.md`; PowerShell: `$env:CLAUDE_PLUGIN_ROOT = (Resolve-Path "<absolute path to this SKILL.md>/../..").Path`).
 
-Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md`, `${CLAUDE_PLUGIN_ROOT}/references/cli.md`, and the relevant module reference:
+Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` (if not already read in this session), `${CLAUDE_PLUGIN_ROOT}/references/cli.md`, and the relevant module reference:
 
 - Menu: `${CLAUDE_PLUGIN_ROOT}/references/modules/menu.md` + project `LEOBOOTSTRAPMENU-GUIDE.md`
 - Slideshow: `${CLAUDE_PLUGIN_ROOT}/references/modules/slideshow.md` + project `LEOSLIDESHOW-GUIDE.md`
