@@ -10,6 +10,19 @@ argument-hint: "<Figma node URL | demo site URL | HTML/image path> [--run <run-i
 
 Read `${CLAUDE_PLUGIN_ROOT}/references/design-sources.md`, `${CLAUDE_PLUGIN_ROOT}/references/contract.md` (if not already read in this session), `${CLAUDE_PLUGIN_ROOT}/references/workflow-state.md`, and the spec template `${CLAUDE_PLUGIN_ROOT}/references/templates/section-spec.md`. Also read the project's design-analysis guidance if `config.docsDir` has one, plus `runtime snapshot` for profile/hook candidates.
 
+Commands used in this skill:
+
+```bash
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" run create --slug <slug> [--run <run-id>]
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" runtime snapshot --run <run-id>
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" reference import --image "<node-export.png>" --source-type figma --slug "<slug>" --run "<run-id>" --frame "<frameWidth>x<frameHeight>" --viewport-name desktop --name "<node name>" --neighbors "<spacing notes>" --note "<state/context>"
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" reference capture --url "<demo-url>" --slug "<slug>" --run "<run-id>" [--viewports desktop=1920x1080,tablet=768x1024,mobile=390x844] [--headed] [--attach-port <port>] [--note "<text>"] [--fresh]
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" reference import --html <file> --slug <slug> --run <run-id>
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" reference import --image <file> --slug <slug> --run <run-id>
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" reference analyze --reference <reference.json> --viewport <name> --section <index>
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" state set --run <run-id> --slug <slug> --hook <hook-if-known> --status spec_ready --source-type figma|demo|mixed
+```
+
 This phase does **not** write layout, product templates, media uploads or module data. It may write workspace files (baseline, spec) and update workflow state (`spec_ready`).
 
 ## 0. Scope check

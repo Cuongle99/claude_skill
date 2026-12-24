@@ -8,12 +8,25 @@ argument-hint: "<run-id> [--section-slug <slug>]"
 
 > **Plugin root (`$CLAUDE_PLUGIN_ROOT`)**: every `${CLAUDE_PLUGIN_ROOT}` path and command in this skill means this plugin's root folder — the folder that contains `scripts/leo.mjs`, `references/` and `skills/`. Claude Code sets that variable automatically. In Codex, Antigravity or another agent, set it once before running commands here: `CLAUDE_PLUGIN_ROOT="$(cd "$(dirname "<absolute path to this SKILL.md>")/../.." && pwd)"` (skills live at `<root>/skills/<name>/SKILL.md`; PowerShell: `$env:CLAUDE_PLUGIN_ROOT = (Resolve-Path "<absolute path to this SKILL.md>/../..").Path`).
 
-Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` (if not already read in this session), `${CLAUDE_PLUGIN_ROOT}/references/workflow-state.md`, `${CLAUDE_PLUGIN_ROOT}/references/cli.md`, and `${CLAUDE_PLUGIN_ROOT}/references/schemas/blueprint.schema.json`. Then read the project docs required by the widgets you plan to use:
+Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` (if not already read in this session), `${CLAUDE_PLUGIN_ROOT}/references/workflow-state.md`, and `${CLAUDE_PLUGIN_ROOT}/references/schemas/blueprint.schema.json`. Then read the project docs required by the widgets you plan to use:
 
 - element/Section/Column guides before writing element settings;
 - each actual widget's doc/source (`_register_controls()`/render when needed) — never infer controls from a similar widget;
 - product template doc + `${CLAUDE_PLUGIN_ROOT}/references/modules/product-template.md` for product widgets;
 - menu/slideshow/blog docs when those widgets are involved.
+
+Commands used in this skill:
+
+```bash
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" state show
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" runtime snapshot --run <run-id> [--profile <target-profile-id>]
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" widgets schema --types section,column,<widget1>,<widget2> --out "<run-dir>/widgets-schema.json"
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" widgets schema --all --out "<run-dir>/widgets-schema.json"
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" products list
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media verify --url <public-url>
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" validate --blueprint "<run-dir>/blueprint.json" --out "<run-dir>/validation.json"
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" state set --run <run-id> --slug <slug> --hook <hook> --status blueprint_ready --allow-new
+```
 
 This skill writes `blueprint.json` (and validation reports) only. It does not write layout, media uploads, templates or module data.
 

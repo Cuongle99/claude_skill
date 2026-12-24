@@ -8,7 +8,20 @@ argument-hint: "[prepare | verify | publish | register] [--manifest <file>]"
 
 > **Plugin root (`$CLAUDE_PLUGIN_ROOT`)**: every `${CLAUDE_PLUGIN_ROOT}` path and command in this skill means this plugin's root folder — the folder that contains `scripts/leo.mjs`, `references/` and `skills/`. Claude Code sets that variable automatically. In Codex, Antigravity or another agent, set it once before running commands here: `CLAUDE_PLUGIN_ROOT="$(cd "$(dirname "<absolute path to this SKILL.md>")/../.." && pwd)"` (skills live at `<root>/skills/<name>/SKILL.md`; PowerShell: `$env:CLAUDE_PLUGIN_ROOT = (Resolve-Path "<absolute path to this SKILL.md>/../..").Path`).
 
-Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` (if not already read in this session), `${CLAUDE_PLUGIN_ROOT}/references/cli.md`, the project image policy (in this repo `docs/ai-theme/08-homepage-images.md`), and the loaded skill's module reference when relevant.
+Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` (if not already read in this session), the project image policy (in this repo `docs/ai-theme/08-homepage-images.md`), and the loaded skill's module reference when relevant.
+
+Commands used in this skill:
+
+```bash
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media prepare --reference "<run>/reference/reference.json" --section <index> --manifest "<run>/media.json"
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media prepare --files "a.webp,b.png" --manifest "<run>/media.json"
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media publish --manifest "<run>/media.json"
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media publish --manifest "<run>/media.json" --apply
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media register --manifest "<run>/media.json" --entry <id|filename> --url "https://..."
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media verify --url "<url>"[,<url>]
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media verify --manifest "<run>/media.json"
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" validate --blueprint "<run-dir>/blueprint.json"
+```
 
 ## Rules
 

@@ -8,7 +8,20 @@ argument-hint: "[list | create | verify --key <plist_key>]"
 
 > **Plugin root (`$CLAUDE_PLUGIN_ROOT`)**: every `${CLAUDE_PLUGIN_ROOT}` path and command in this skill means this plugin's root folder — the folder that contains `scripts/leo.mjs`, `references/` and `skills/`. Claude Code sets that variable automatically. In Codex, Antigravity or another agent, set it once before running commands here: `CLAUDE_PLUGIN_ROOT="$(cd "$(dirname "<absolute path to this SKILL.md>")/../.." && pwd)"` (skills live at `<root>/skills/<name>/SKILL.md`; PowerShell: `$env:CLAUDE_PLUGIN_ROOT = (Resolve-Path "<absolute path to this SKILL.md>/../..").Path`).
 
-Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` (if not already read in this session), `${CLAUDE_PLUGIN_ROOT}/references/cli.md`, `${CLAUDE_PLUGIN_ROOT}/references/modules/product-template.md`, and the project product-template doc (in this repo `docs/ai-theme/widgets/PRODUCT-TEMPLATES.md`) before any action. Also read the `LeoProductCarousel`/`LeoProductTab` widget reference for the exact controls.
+Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` (if not already read in this session), `${CLAUDE_PLUGIN_ROOT}/references/modules/product-template.md`, and the project product-template doc (in this repo `docs/ai-theme/widgets/PRODUCT-TEMPLATES.md`) before any action. Also read the `LeoProductCarousel`/`LeoProductTab` widget reference for the exact controls.
+
+Commands used in this skill:
+
+```bash
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" products list
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" products verify --key <plist_key>
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" products create --plan "<run-dir>/product-template-plan.json"
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" products create --plan "<run-dir>/product-template-plan.json" --apply
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" assets build --theme
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" widgets schema --types LeoProductCarousel,LeoProductTab
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" runtime snapshot --run <run-id>
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" validate --blueprint "<run-dir>/blueprint.json"
+```
 
 ## Non-negotiables
 

@@ -8,6 +8,8 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" <command> [action] [flags]
 
 On Windows PowerShell use `node "$env:CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" ...` or call `node "${CLAUDE_PLUGIN_ROOT}/scripts/leo.mjs" ...` from Git Bash. If the variable is unavailable in your shell, locate the loaded `leo-ui-kit/scripts/leo.mjs` file and use its path. Every command accepts `--json`; most mutating commands also accept `--config <path>`.
 
+Each skill (`skills/<name>/SKILL.md`) embeds the exact commands it needs in a "Commands used in this skill" block; skills do not require reading this file. Use this cheatsheet only as a fallback reference for a command or flag that is not listed in the active skill.
+
 ## Setup and environment
 
 - `setup detect` — inspect PrestaShop root, PHP/Node/browser, theme, docs, SCSS entry. Does not write.

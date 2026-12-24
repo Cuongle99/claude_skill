@@ -8,7 +8,26 @@ argument-hint: "<run-id> [--blueprint <path>]"
 
 > **Plugin root (`$CLAUDE_PLUGIN_ROOT`)**: every `${CLAUDE_PLUGIN_ROOT}` path and command in this skill means this plugin's root folder — the folder that contains `scripts/leo.mjs`, `references/` and `skills/`. Claude Code sets that variable automatically. In Codex, Antigravity or another agent, set it once before running commands here: `CLAUDE_PLUGIN_ROOT="$(cd "$(dirname "<absolute path to this SKILL.md>")/../.." && pwd)"` (skills live at `<root>/skills/<name>/SKILL.md`; PowerShell: `$env:CLAUDE_PLUGIN_ROOT = (Resolve-Path "<absolute path to this SKILL.md>/../..").Path`).
 
-Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` (if not already read in this session), `${CLAUDE_PLUGIN_ROOT}/references/workflow-state.md` and `${CLAUDE_PLUGIN_ROOT}/references/cli.md` first. Use `node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" ...`.
+Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` (if not already read in this session) and `${CLAUDE_PLUGIN_ROOT}/references/workflow-state.md` first.
+
+Commands used in this skill:
+
+```bash
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" setup doctor
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" state show
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" runtime snapshot --run <run-id>
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" runtime verify --run <run-id>
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" reference analyze --reference "<run>/reference/reference.json" --viewport <name> --section <index>
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" products verify --key <plist_key>
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media verify --url <public-url>
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" modules inspect
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" validate --blueprint "<run-dir>/blueprint.json"
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" validate --blueprint "<run-dir>/blueprint.json" --allow-placeholder-links   # only for user-approved #/#! links
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" section apply --plan "<run-dir>/blueprint.json" --run <run-id>
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" section apply --plan "<run-dir>/blueprint.json" --run <run-id> --apply
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" assets build --selector .<class> --run <run-id> [--global | --theme]
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" state set --run <run-id> --slug <slug> --hook <hook> --status built --source-type <type>
+```
 
 ## Preconditions (stop if any fails)
 

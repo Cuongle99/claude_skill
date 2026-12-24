@@ -8,7 +8,18 @@ argument-hint: "[detect | init | doctor]"
 
 > **Plugin root (`$CLAUDE_PLUGIN_ROOT`)**: every `${CLAUDE_PLUGIN_ROOT}` path and command in this skill means this plugin's root folder — the folder that contains `scripts/leo.mjs`, `references/` and `skills/`. Claude Code sets that variable automatically. In Codex, Antigravity or another agent, set it once before running commands here: `CLAUDE_PLUGIN_ROOT="$(cd "$(dirname "<absolute path to this SKILL.md>")/../.." && pwd)"` (skills live at `<root>/skills/<name>/SKILL.md`; PowerShell: `$env:CLAUDE_PLUGIN_ROOT = (Resolve-Path "<absolute path to this SKILL.md>/../..").Path`).
 
-Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` (if not already read in this session) and `${CLAUDE_PLUGIN_ROOT}/references/cli.md` first. Setup writes only the project config file `.leo-ui-kit.json`; it never modifies the shop database, theme, modules or profiles.
+Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` (if not already read in this session) first. Setup writes only the project config file `.leo-ui-kit.json`; it never modifies the shop database, theme, modules or profiles.
+
+Commands used in this skill:
+
+```bash
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" setup detect [--php <path>] [--browser <path>] [--base-url <url>] [--theme <name>] [--docs-dir <path>] [--asset-command "<cmd>"]
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" setup init [--force]
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" setup doctor
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" assets build --dry-run
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" assets build --theme
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" runtime snapshot
+```
 
 ## Detect and confirm (first use)
 

@@ -13,9 +13,19 @@ Read these first (or read the matching `SKILL.md` directly if the Skill tool is 
 - `${CLAUDE_PLUGIN_ROOT}/references/contract.md` — hard rules and source priority (**required**; read it before any phase).
 - `${CLAUDE_PLUGIN_ROOT}/references/workflow-state.md` — states, gates, handoff.
 - `${CLAUDE_PLUGIN_ROOT}/references/design-sources.md` — Figma vs demo site.
-- `${CLAUDE_PLUGIN_ROOT}/references/cli.md` — exact commands.
 
-Use `node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" ...` (PowerShell: `node "$env:CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" ...`). If the variable is not available, resolve the loaded plugin path once and keep using it.
+Run commands with `node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" ...` (PowerShell: `node "$env:CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" ...`). If the variable is not available, resolve the loaded plugin path once and keep using it. Each phase skill embeds the exact commands it needs; use `references/cli.md` only as a fallback when a flag you need is not listed in the active skill.
+
+Orchestrator commands used in this skill:
+
+```bash
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" state show
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" state approve --note "<user's words>"
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" state clear --reason "<why abandoning>"
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" setup doctor
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" runtime snapshot --run <run-id>
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" runtime verify --run <run-id>
+```
 
 ## Start every turn
 

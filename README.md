@@ -97,7 +97,7 @@ The orchestrator runs: **setup/preflight → design-spec → blueprint → build
 | `leo-module-data` | Inspect/create menu & slideshow data and bind real randkeys; blog uses real existing data. |
 | `leo-docs` | Sync docs after behavior changes, regenerate widget references, audit links/stale paths/secrets. |
 
-Each skill is intentionally short; full rules, design-source handling, state machine and CLI cheatsheet live in `references/`.
+Each skill is intentionally short and embeds the exact commands it uses; full rules, design-source handling, state machine and the complete CLI cheatsheet live in `references/`.
 
 ## Core safety rules
 
@@ -118,7 +118,7 @@ Each skill is intentionally short; full rules, design-source handling, state mac
 node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" --help
 ```
 
-See [`references/cli.md`](references/cli.md) for every command/flag and [`references/contract.md`](references/contract.md) for the hard rules. Project-specific docs (`config.docsDir`, `CLAUDE.md`, `AGENTS.md`) take precedence over the plugin's generic references; source and runtime win over stale docs.
+See [`references/cli.md`](references/cli.md) for every command/flag (fallback reference — each skill already lists the exact commands it needs) and [`references/contract.md`](references/contract.md) for the hard rules. Project-specific docs (`config.docsDir`, `CLAUDE.md`, `AGENTS.md`) take precedence over the plugin's generic references; source and runtime win over stale docs.
 
 ## Project config (`.leo-ui-kit.json`)
 
