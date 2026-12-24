@@ -3,6 +3,7 @@ import path from 'node:path';
 import { loadConfig, workspacePaths } from '../lib/config.mjs';
 import { ensureDir, flagValue, isFlagOn, isPathInside, pathExists, readJson, runCommand, sha256, toPosix, writeJson } from '../lib/util.mjs';
 import { fetchRuntime } from './runtime.mjs';
+import { ensureScssBaseline } from '../lib/scss-audit.mjs';
 
 const PROFILE_KEY_RE = /^[A-Za-z0-9_-]+$/;
 const PROFILE_SCSS_SKELETON = '@import "theme_variables";\n';
@@ -207,6 +208,14 @@ export async function assetsCommand(positionals, flags, context) {
   }
 
   let createdScss = false;
+  const buildRunId = flagValue(flags, 'run');
+  if (buildRunId) {
+    ensureScssBaseline(config, buildRunId, {
+      profile: profileScoped
+        ? { profileKey: targets.profileKey, scssEntry: targets.scssEntry, outputCss: targets.outputCss }
+        : null,
+    });
+  }
   if (profileScoped && profileScssMissing) {
     ensureDir(path.dirname(scssEntry));
     fs.writeFileSync(scssEntry, PROFILE_SCSS_SKELETON, 'utf8');

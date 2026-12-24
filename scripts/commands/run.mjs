@@ -1,4 +1,5 @@
 import { createRun, latestRunDir, loadConfig } from '../lib/config.mjs';
+import { ensureScssBaseline } from '../lib/scss-audit.mjs';
 import { flagValue, relativeTo } from '../lib/util.mjs';
 
 export function runCommand(positionals, flags, context) {
@@ -8,6 +9,7 @@ export function runCommand(positionals, flags, context) {
   if (action === 'create') {
     const slug = flagValue(flags, 'slug') || positionals[1] || 'section';
     const created = createRun(config, slug, flagValue(flags, 'run') || null);
+    ensureScssBaseline(config, created.runId);
     const out = {
       action: 'run.create',
       runId: created.runId,

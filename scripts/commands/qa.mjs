@@ -2,7 +2,7 @@ import path from 'node:path';
 import { compactTimestamp, ensureDir, flagValue, isFlagOn, readJson, writeText } from '../lib/util.mjs';
 import { loadConfig, workspacePaths } from '../lib/config.mjs';
 import { buildQaHtml, runQa } from '../lib/qa.mjs';
-import { QA_STATUS_LABEL } from '../lib/qa-eval.mjs';
+import { normalizeExceptions, QA_STATUS_LABEL } from '../lib/qa-eval.mjs';
 import { toFileUrl } from '../lib/reference.mjs';
 import { pathExists } from '../lib/util.mjs';
 
@@ -69,6 +69,38 @@ function pixelSummaryText(pixel) {
   return `absolute diff ${absoluteDiffPixels}/${pixel.totalPixels} px (RGBA threshold 0), above tolerance ${toleranceText} px (threshold ${pixel.threshold}), same size: ${pixel.sizeMatch === true ? 'yes' : 'no'}, identical: ${pixel.identical === true ? 'yes' : 'no'}`;
 }
 
+function exceptionDetailText(item) {
+  if (!item || typeof item !== 'object') return '';
+  const ex = item.exception || {};
+  const parts = [];
+  const property = item.property || ex.property;
+  if (property) parts.push(`property=${property}`);
+  const text = item.text || ex.text;
+  if (text) parts.push(`text=${text}`);
+  const region = formatRegion(ex.region || item.region);
+  if (region) parts.push(`region=${region}`);
+  const diffPixels = ex.diffPixels ?? item.diffPixels;
+  const maxDiffPixels = ex.maxDiffPixels ?? item.maxDiffPixels;
+  if (diffPixels !== undefined && diffPixels !== null) {
+    parts.push(`pixels=${diffPixels}${maxDiffPixels !== undefined && maxDiffPixels !== null ? `/${maxDiffPixels}` : ''}`);
+  } else if (maxDiffPixels !== undefined && maxDiffPixels !== null) {
+    parts.push(`maxDiffPixels=${maxDiffPixels}`);
+  }
+  if (ex.outsideDiffPixels !== undefined && ex.outsideDiffPixels !== null) {
+    parts.push(`outside=${ex.outsideDiffPixels}`);
+  }
+  if (ex.reason || item.reason) parts.push(`reason=${ex.reason || item.reason}`);
+  if (ex.approvedBy || item.approvedBy) parts.push(`approvedBy=${ex.approvedBy || item.approvedBy}`);
+  if (ex.userMessage || item.userMessage) parts.push(`userMessage=${ex.userMessage || item.userMessage}`);
+  return parts.length ? ` [${parts.join('; ')}]` : '';
+}
+
+function printAcceptedExceptions(report) {
+  for (const item of report.fidelity?.acceptedExceptions || []) {
+    console.log(`  [EXCEPTION][${item.viewport || '-'}] ${item.code}${exceptionDetailText(item)}`);
+  }
+}
+
 export async function qaCommand(positionals, flags, context) {
   const action = positionals[0] || 'run';
   const start = context.startDir || process.cwd();
@@ -88,7 +120,16 @@ export async function qaCommand(positionals, flags, context) {
     if (exceptionsPath) {
       const resolved = path.resolve(process.cwd(), exceptionsPath);
       if (!pathExists(resolved)) throw new Error(`Exceptions file not found: ${resolved}`);
-      exceptions = readJson(resolved);
+      try {
+        exceptions = readJson(resolved);
+      } catch (error) {
+        throw new Error(`Invalid exceptions file "${resolved}": ${error.message}`);
+      }
+      try {
+        normalizeExceptions(exceptions, { source: resolved });
+      } catch (error) {
+        throw new Error(`Invalid exceptions file "${resolved}": ${error.message}`);
+      }
     }
     let url = flagValue(flags, 'url') || null;
     if (!url && flagValue(flags, 'html')) {
@@ -146,6 +187,7 @@ export async function qaCommand(positionals, flags, context) {
       for (const warning of report.warnings.slice(0, 20)) {
         console.log(`  [WARN][${warning.viewport || '-'}] ${warning.code}: ${warning.message}`);
       }
+      printAcceptedExceptions(report);
       if (report.issues.length > 40) console.log(`  ... ${report.issues.length - 40} more issue(s) in the JSON report.`);
     }
     return reportExitCode(report);
@@ -176,6 +218,7 @@ export async function qaCommand(positionals, flags, context) {
       }
       for (const issue of issues) console.log(`  [ERROR][${issue.viewport || '-'}] ${issue.code}: ${issue.message}${itemDetailText(issue)}`);
       for (const warning of warnings) console.log(`  [WARN][${warning.viewport || '-'}] ${warning.code}: ${warning.message}${itemDetailText(warning)}`);
+      printAcceptedExceptions(report);
     }
     return reportExitCode(report);
   }

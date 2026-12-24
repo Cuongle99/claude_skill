@@ -28,7 +28,8 @@
 - **So khớp ảnh:** pixel lệch tuyệt đối `<absoluteDiffPixels/total, matchPercent>` (so RGBA ngưỡng 0, tính cả vùng không chồng lấp) và số pixel vượt dung sai `<toleranceExceededPixels>` (chỉ chẩn đoán, `--pixel-threshold`) cho từng viewport so sánh; dung sai bố cục tối đa **2 px CSS** cho vị trí/kích thước/khoảng cách (`layout.tolerancePx`, `maxDeltaPx`, `onlyLayout`, `pixelLayoutOnly`, `reason`); ảnh `<compare/<vp>-reference.png>`, `<compare/<vp>-live.png>`, `<compare/<vp>-diff.png>`; không resize ảnh, không dùng `--pixel-threshold` để chấp nhận lệch bố cục. Bảng thuộc tính (kỳ vọng – thực tế – độ lệch): `<tóm tắt các dòng FAIL/đáng chú ý, hoặc "tất cả khớp">`.
 - **Kiểm tự động kỹ thuật:** ảnh hỏng, link `#`/placeholder, URL ảnh công khai/không hotlink, tràn ngang, ngôn ngữ, console/HTTP, tương tác `<...>`.
 - **Sai lệch còn lại (desktop):** `<chi tiết, mức ảnh hưởng, nguyên nhân — đặc biệt khác biệt do font/cách render>` hoặc "Không thấy sai lệch trong phạm vi đã so sánh; vẫn chưa xác minh ...".
-- **Ngoại lệ đã được duyệt (nếu có):** `<viewport, code, lý do, người duyệt>` — báo "đạt có ngoại lệ", **không** ghi 100%.
+- **Ngoại lệ đã được duyệt (nếu có):** in **từng** ngoại lệ: `<viewport, code, property/text, region, số pixel lệch / maxDiffPixels (với pixel_diff), lý do, approvedBy, userMessage nguyên văn>` — báo "đạt có ngoại lệ", **không** ghi 100%.
+- **SCSS audit (nếu run có sửa SCSS):** `<status PASS | PASS_WITH_WARNINGS | FAIL, <run-dir>/scss-audit.json, số khai báo thêm/sửa; liệt kê từng WARNING controlsChecked (control key + lý do) đang chờ người dùng duyệt>`.
 - **Quyết định responsive (tablet/mobile):** `<cột, thứ tự, font, khoảng cách, crop, ẩn/hiện, lý do>`.
 - **Chưa kiểm chứng / hạn chế:** `<...>` (không được ghi PASS nếu còn mục chưa xác minh trong viewport so sánh).
 

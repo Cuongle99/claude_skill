@@ -3,7 +3,7 @@ import path from 'node:path';
 import { openBrowser, profileUrl, resolveViewports } from './browser.mjs';
 import { workspacePaths } from './config.mjs';
 import { collectQaProbeData, preparePageForCapture } from './page-scripts.mjs';
-import { decodePng, diffImages, encodePng } from './pixel-diff.mjs';
+import { analyzeRegionDiff, decodePng, diffImages, encodePng } from './pixel-diff.mjs';
 import {
   buildViewportPlan,
   computeQaVerdict,
@@ -633,6 +633,7 @@ function comparePixels({
   layoutTolerancePx = LAYOUT_TOLERANCE_CAP_PX,
   layoutElements = [],
   missingMeasurements = [],
+  exceptionRegions = [],
 }) {
   const shot = refSection?.screenshot;
   if (!shot || !shot.relativePath) {
@@ -675,11 +676,15 @@ function comparePixels({
   fs.copyFileSync(refFile, refCopy);
   fs.copyFileSync(liveShotFile, liveCopy);
   fs.writeFileSync(diffFile, encodePng(diff.diffImage));
+  const regionAnalysis = exceptionRegions.length
+    ? analyzeRegionDiff(expected, actual, exceptionRegions)
+    : null;
   const { diffImage, ...metrics } = diff;
   return {
     blocker: null,
     pixel: {
       ...metrics,
+      ...(regionAnalysis ? { regionAnalysis } : {}),
       artifacts: {
         reference: relativeTo(outDir, refCopy),
         live: relativeTo(outDir, liveCopy),
@@ -996,6 +1001,9 @@ export async function runQa(config, options) {
               layoutTolerancePx,
               layoutElements: referenceComparison?.layout?.elements || [],
               missingMeasurements: referenceComparison?.layout?.missingMeasurements || [],
+              exceptionRegions: exceptions
+                .filter((ex) => ex.code === 'pixel_diff' && ex.viewport === vp.name)
+                .map((ex) => ex.region),
             });
             if (pixelResult.blocker) {
               fidelityBlockers.push(pixelResult.blocker);
@@ -1557,8 +1565,27 @@ export function buildQaHtml(report, baseDir) {
   };
   const blockerRows = (items) => issueRows(items || []);
   const accepted = report.fidelity?.acceptedExceptions || [];
+  const exceptionRegion = (item) => regionText(item?.exception?.region || item?.region);
+  const exceptionPixels = (item) => {
+    const ex = item?.exception || {};
+    if (ex.diffPixels !== undefined && ex.diffPixels !== null) {
+      return ex.maxDiffPixels !== undefined && ex.maxDiffPixels !== null
+        ? `${ex.diffPixels} / ${ex.maxDiffPixels} max`
+        : String(ex.diffPixels);
+    }
+    return '';
+  };
+  const exceptionMax = (item) => {
+    const value = item?.exception?.maxDiffPixels ?? item?.maxDiffPixels;
+    return value === undefined || value === null ? '' : String(value);
+  };
+  const exceptionUserMessage = (item) => item?.exception?.userMessage || item?.userMessage || '';
   const acceptedTable = accepted.length
-    ? `<h2>Accepted exceptions (user-approved; NOT 100%)</h2><table><thead><tr><th>Viewport</th><th>Code</th><th>Property</th><th>Reason</th><th>Approved by</th></tr></thead><tbody>${accepted.map((a) => `<tr><td>${escapeHtml(a.viewport || '')}</td><td>${escapeHtml(a.code || '')}</td><td>${escapeHtml(a.property || '')}</td><td>${escapeHtml(a.exception?.reason || '')}</td><td>${escapeHtml(a.exception?.approvedBy || '')}</td></tr>`).join('')}</tbody></table>`
+    ? `<h2>Accepted exceptions (user-approved; NOT 100%)</h2><table><thead><tr><th>Viewport</th><th>Code</th><th>Property</th><th>Region</th><th>Pixels</th><th>Max diff pixels</th><th>Reason</th><th>Approved by</th><th>User message</th></tr></thead><tbody>${accepted.map((a) => `<tr><td>${escapeHtml(a.viewport || '')}</td><td>${escapeHtml(a.code || '')}</td><td>${escapeHtml(a.property || '')}</td><td>${escapeHtml(exceptionRegion(a))}</td><td>${escapeHtml(exceptionPixels(a))}</td><td>${escapeHtml(exceptionMax(a))}</td><td>${escapeHtml(a.exception?.reason || '')}</td><td>${escapeHtml(a.exception?.approvedBy || '')}</td><td>${escapeHtml(exceptionUserMessage(a))}</td></tr>`).join('')}</tbody></table>`
+    : '';
+  const configured = Array.isArray(report.exceptions) ? report.exceptions : [];
+  const configuredTable = configured.length
+    ? `<h2>Configured exceptions</h2><table><thead><tr><th>Viewport</th><th>Code</th><th>Property</th><th>Region</th><th>Max diff pixels</th><th>Reason</th><th>Approved by</th><th>User message</th></tr></thead><tbody>${configured.map((a) => `<tr><td>${escapeHtml(a.viewport || '')}</td><td>${escapeHtml(a.code || '')}</td><td>${escapeHtml(a.property || '')}</td><td>${escapeHtml(exceptionRegion(a))}</td><td>${escapeHtml(exceptionMax(a))}</td><td>${escapeHtml(a.reason || '')}</td><td>${escapeHtml(a.approvedBy || '')}</td><td>${escapeHtml(a.userMessage || '')}</td></tr>`).join('')}</tbody></table>`
     : '';
   const globalAttributeTable = report.fidelity?.attributeTable || [];
   const vpSections = (report.viewports || []).map((vp) => {
@@ -1659,6 +1686,7 @@ export function buildQaHtml(report, baseDir) {
 </p>
 <p>MATCH 100% is reported only when technical QA passes, every required compare viewport was verified against a same-size baseline image, and the <strong>absolute</strong> differing pixel count (exact RGBA comparison at threshold 0, including non-overlapping area) is 0. <strong>ĐẠT TRONG DUNG SAI / PASS_WITHIN_TOLERANCE</strong> (never 100%) is reported only when technical QA passes and every difference is verified to be a layout-only position/size/spacing offset within the <strong>2 CSS px cap</strong> (pixel shifts verified without resizing; no color, font, image or content change; measurements complete). --pixel-threshold and the “above tolerance” count are diagnostic only and never grant layout tolerance. Approved differences are reported as PASS_WITH_EXCEPTIONS, never 100%. Missing baseline, wrong viewport/image size, missing measurements or a missing section is NOT VERIFIED.</p>
 ${blockers.length ? `<h2>Verification blockers (NOT VERIFIED)</h2><table><thead><tr><th>Viewport</th><th>Code</th><th>Reason</th><th>Element</th><th>Region</th><th>Message</th></tr></thead><tbody>${blockerTable(blockers)}</tbody></table>` : ''}
+${configuredTable}
 ${acceptedTable}
 <h2>Attribute table (expected – actual – deviation)</h2>
 <table><thead><tr><th>Viewport</th><th>Element</th><th>Property</th><th>Expected</th><th>Actual</th><th>Deviation</th><th>Result</th></tr></thead><tbody>${attributeRows(globalAttributeTable)}</tbody></table>

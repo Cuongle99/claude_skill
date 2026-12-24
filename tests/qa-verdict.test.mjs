@@ -172,6 +172,18 @@ test('1-unit difference at 1 pixel hidden by threshold=1 -> absolute count 1, to
     diffPixels: 1,
     matchPercent: 97.9167,
     identical: false,
+    regionAnalysis: {
+      width: 8,
+      height: 6,
+      expectedSize: { width: 8, height: 6 },
+      actualSize: { width: 8, height: 6 },
+      sizeMatch: true,
+      differingPixels: 1,
+      insideDiffPixels: 1,
+      outsideDiffPixels: 0,
+      nonOverlapPixels: 0,
+      regions: [{ x: 0, y: 0, width: 1, height: 1, pixelCount: 1, diffPixels: 1, inBounds: true }],
+    },
   });
   assert.equal(hiddenByTolerance.absoluteDiffPixels, 1);
   assert.equal(hiddenByTolerance.toleranceExceededPixels, 0);
@@ -206,10 +218,24 @@ test('1-unit difference at 1 pixel hidden by threshold=1 -> absolute count 1, to
   assert.notEqual(forced.status, QA_STATUS.PASS);
   assert.equal(forced.match100, false);
 
-  // Only an explicit user-approved exception may downgrade to PASS_WITH_EXCEPTIONS, still not 100%.
-  const accepted = computeQaVerdict({
+  // Only an explicit user-approved, region-bounded exception may downgrade to
+  // PASS_WITH_EXCEPTIONS, still not 100%. The old wildcard/incomplete format is rejected.
+  assert.throws(() => computeQaVerdict({
     ...input,
     exceptions: [{ viewport: 'desktop', code: 'pixel_diff', reason: 'Font rendering difference approved by the user' }],
+  }), /Invalid QA exception/i);
+  const acceptedException = {
+    viewport: 'desktop',
+    code: 'pixel_diff',
+    reason: 'Font rendering difference approved by the user',
+    approvedBy: 'user',
+    userMessage: 'Duyệt ngoại lệ font này',
+    region: { x: 0, y: 0, width: 1, height: 1 },
+    maxDiffPixels: 1,
+  };
+  const accepted = computeQaVerdict({
+    ...input,
+    exceptions: [acceptedException],
   });
   assert.equal(accepted.status, QA_STATUS.PASS_WITH_EXCEPTIONS);
   assert.equal(accepted.ok, true);
@@ -228,7 +254,7 @@ test('1-unit difference at 1 pixel hidden by threshold=1 -> absolute count 1, to
       technicalStatus: 'FAIL',
       technicalIssues: [{ code: 'bad_link', message: 'placeholder' }],
     })],
-    exceptions: [{ viewport: 'desktop', code: 'pixel_diff', reason: 'approved' }],
+    exceptions: [acceptedException],
   }).status, QA_STATUS.FAIL);
 });
 

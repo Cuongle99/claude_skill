@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig, loadState, saveState, workspacePaths } from '../lib/config.mjs';
+import { checkScssAuditForRun } from '../lib/scss-audit.mjs';
 import { flagValue, isFlagOn, readJson } from '../lib/util.mjs';
 
 const VALID_STATUSES = new Set(['spec_ready', 'blueprint_ready', 'built', 'qa_failed', 'awaiting_user', 'approved']);
@@ -95,7 +96,13 @@ export function stateCommand(positionals, flags, context) {
         throw new Error(`Active section "${current.slug}" is ${current.status} and was not explicitly approved. Finish it, get explicit approval (state approve), or ask the user whether to switch sections before passing --allow-new.`);
       }
     }
-    if (status === 'awaiting_user') assertVerifiedQa(config, runId, flags);
+    if (status === 'awaiting_user') {
+      assertVerifiedQa(config, runId, flags);
+      const scssAudit = checkScssAuditForRun(config, runId);
+      if (!scssAudit.ok) {
+        throw new Error(`Cannot set status awaiting_user: ${scssAudit.message}`);
+      }
+    }
     const now = new Date().toISOString();
     state.activeSection = {
       ...(current && current.runId === runId && current.slug === slug ? current : {}),

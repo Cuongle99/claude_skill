@@ -88,7 +88,61 @@
       }
     },
     "expectations": { "type": "object", "description": "Optional QA expectations (viewports, text/style tolerances, interactions)." },
-    "styleGaps": { "type": "array", "items": { "type": "object" } }
+    "styleGaps": {
+      "type": "array",
+      "description": "SCSS gaps: properties Live Edit controls cannot express. 'scss audit' verifies each added/modified compiled CSS declaration against these entries.",
+      "items": {
+        "type": "object",
+        "required": ["class", "target", "properties", "reason", "controlsChecked"],
+        "properties": {
+          "class": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
+            "description": "Dot-free class attached to the target element via css_classes/_css_classes."
+          },
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Element id of the section, column or widget that carries the class."
+          },
+          "properties": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 },
+            "description": "CSS property names (e.g. padding-top, letter-spacing) this gap is allowed to add or modify in compiled CSS."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Why Live Edit controls cannot express the property."
+          },
+          "controlsChecked": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Controls checked for this gap. Use { control, reason } with the exact schema control key and a specific reason when that control exists but cannot produce the property (reported as WARNING for user approval).",
+            "items": {
+              "oneOf": [
+                { "type": "string", "minLength": 1 },
+                {
+                  "type": "object",
+                  "required": ["reason"],
+                  "anyOf": [{ "required": ["control"] }, { "required": ["key"] }],
+                  "properties": {
+                    "control": { "type": "string", "minLength": 1 },
+                    "key": { "type": "string", "minLength": 1 },
+                    "reason": { "type": "string", "minLength": 1 }
+                  },
+                  "additionalProperties": true
+                }
+              ]
+            }
+          },
+          "scssPlan": { "type": "string" }
+        },
+        "additionalProperties": true
+      }
+    }
   },
   "additionalProperties": true
 }

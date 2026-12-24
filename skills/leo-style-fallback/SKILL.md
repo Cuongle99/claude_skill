@@ -16,6 +16,7 @@ Commands used in this skill:
 node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" widgets schema --types <type>
 node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" setup doctor
 node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" assets build --selector .<class> --run <run-id> [--profile-key <profileKey> | --global | --theme]
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" scss audit --run <run-id>
 ```
 
 ## Only when truly needed
@@ -29,7 +30,7 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" assets build --selector .<class> --ru
    - **Slick carousels:** put `display: flex; align-items: center;` on `.slick-track` inside single-line banner bars so 1-line slides stay vertically centered alongside wrapped 2-line slides, and put horizontal clearance padding on `.slick-track .slick-slide` rather than `.slick-list` when `overflow: hidden` would peek adjacent slides. On custom SVG/capsule arrows, keep `content: '';` on `&:before` (blocks `theme.css` `\e315`/`\e89e` glyphs), reset `opacity: 1;` on `:hover/:focus` (overrides `front.scss` `0.85`), and trigger arrow hover colors only on desktop `@media (min-width: 1025px)` without `:focus` fill.
    - **Specificity traps:** `assets/css/slick-theme.css` uses `.slick-arrows .slick-arrow.slick-prev/.slick-next` `(0,3,0)` (beats `.slick-slider .slick-prev/.slick-next` `(0,2,0)` in `front.scss`); Elementor inline dropdown color rules `(0,4,0)` need `.leo-selector__dropdown .leo-selector__item .leo-selector__link`; mobile column overrides need `.elementor-row > .elementor-column.<class>` `(0,4,0)`.
 4. Do not use SCSS to mask wrong config, a missing font, or a wrong selector. When an element needs the display/narrow font instead of `body`'s `--font-family-base`, explicitly set `font-family: var(--font-family-heading);` (or the matching `--font-family-*` var).
-5. Record the gap in `blueprint.styleGaps`: `{ "class": "<meaningful-class>", "target": "section|column|widget-id", "reason": "control X does not expose ...", "scssPlan": "..." }`.
+5. Record the gap in `blueprint.styleGaps` with all required fields: `{ "class": "<meaningful dot-free class>", "target": "<element id of the section/column/widget that carries the class>", "properties": ["<css property>", ...], "reason": "control X does not expose ...", "controlsChecked": [{ "control": "<exact schema control key>", "reason": "<specific reason that control cannot produce the property>" }, ...], "scssPlan": "..." }`. `properties[]` must list every CSS property the SCSS will add or change; `controlsChecked` must list the real control keys checked (objects are required when a matching control exists but cannot apply).
 
 ## Class and setting
 
@@ -48,9 +49,14 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" assets build --selector .<class> --ru
     ```bash
     node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" assets build --selector .<class> --run <run-id>
     ```
-    Flags: `--profile-key <profileKey>`, `--global` (`front.scss`), `--theme` (`theme.scss`). Ensure exit 0 and verify the selector exists in compiled CSS *(identical `beforeHash -> afterHash` right after an edit usually means an IDE Sass watcher pre-compiled it)*.
-11. If settings changed to add a class, **leo-build** already cleared caches; verify the compiled stylesheet is loaded and applied in a fresh browser during **leo-qa**.
+    Flags: `--profile-key <profileKey>`, `--global` (`front.scss`), `--theme` (`theme.scss`). Ensure exit 0 and verify the selector exists in compiled CSS *(identical `beforeHash -> afterHash` right after an edit usually means an IDE Sass watcher pre-compiled it)*. Before the first build of a run, `assets build --run <run-id>` (or `run create`) snapshots the compiled profile CSS, `theme.css` and `front.css` under `<run-dir>/scss-baseline/`.
+11. Run the SCSS audit against the latest compiled CSS:
+    ```bash
+    node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" scss audit --run <run-id>
+    ```
+    Every declaration added or modified in the profile CSS, `theme.css` and `front.css` (vs the pre-build snapshot) must belong to a selector containing a styleGap class and to a property listed in that gap's `properties[]`; otherwise audit FAILs. A property with a corresponding widget-schema control (including `_tablet`/`_mobile` and hover variants) FAILs unless `controlsChecked` records that exact control key with a specific reason — then audit reports WARNING and the warning must go to the handoff for user approval. Properties not in the audit mapping table are reported `unmapped` and are never treated as passed. Exit 0 is required (fix every FAIL/unmapped finding, rebuild and rerun). If SCSS changes after the audit, rerun the audit; `state set --status awaiting_user` rejects a run whose SCSS audit is missing, failed, or stale.
+12. If settings changed to add a class, **leo-build** already cleared caches; verify the compiled stylesheet is loaded and applied in a fresh browser during **leo-qa**.
 
 ## Report
 
-Return: the verified gap (why controls insufficient), target profile + `profileKey`, class + which setting carries it, profile SCSS file/diff summary, build command/result (`profileKey`, `beforeHash -> afterHash`, selector present in compiled profile CSS), confirmation that every file touched is inside the selected theme directory (plus workspace artifacts), and any visual behavior still needing QA. Do not claim the visual result until QA/browser confirms it; no widget/core PHP or module `.tpl` changes.
+Return: the verified gap (why controls insufficient), target profile + `profileKey`, class + which setting carries it, profile SCSS file/diff summary, build command/result (`profileKey`, `beforeHash -> afterHash`, selector present in compiled profile CSS), `scss audit --run <run-id>` result (`status`, changed declarations, FAIL/unmapped items, WARNING `controlsChecked` exceptions with control key + reason for user approval, report path `<run-dir>/scss-audit.json`), confirmation that every file touched is inside the selected theme directory (plus workspace artifacts), and any visual behavior still needing QA. Do not claim the visual result until QA/browser confirms it; no widget/core PHP or module `.tpl` changes.

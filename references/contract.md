@@ -11,6 +11,11 @@ These rules apply to every skill in this plugin. Project documents and the live 
 
 When docs mention another theme name or path, resolve the real theme/paths from config/runtime (`setup doctor`, `runtime snapshot`). Do not copy stale `leo_olla_elementor` paths into new work. Samples/XML files and old reports are not the layout runtime.
 
+## Design measurements beat conventions
+
+- A design value **measured from the design source at the matching viewport always wins** over general conventions or default values in this plugin's references: demo computed styles / baseline captured at that exact viewport, or Figma measurements for the matching frame/viewport. Never keep a reference default (padding, typography, sizing, responsive behavior) when the source supplies a measurement for that viewport.
+- Only when the design source has **no measurement for that viewport** may you propose a value yourself. Every proposed value must be clearly labeled as a proposal (`PROPOSAL`) in `spec.md` (style table, source/confidence column) so it is visible that it did not come from the source.
+
 ## Terms
 
 - **Design source / nguồn thiết kế**: a Figma node link or a demo site page/section (URL or supplied HTML/image), or an explicit combination. There is no third implicit source.
