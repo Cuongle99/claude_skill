@@ -25,9 +25,38 @@ function reportStatusDisplay(report) {
   return { status, label, match100, withinTolerance };
 }
 
+function formatRegion(region) {
+  if (!region || typeof region !== 'object') return '';
+  const x = region.x ?? region.left ?? null;
+  const y = region.y ?? region.top ?? null;
+  const w = region.width ?? region.w ?? null;
+  const h = region.height ?? region.h ?? null;
+  if (x === null && y === null && w === null && h === null) return '';
+  return `x=${x ?? '?'},y=${y ?? '?'},${w ?? '?'}x${h ?? '?'}`;
+}
+
+function itemDetailText(item) {
+  if (!item || typeof item !== 'object') return '';
+  const parts = [];
+  const reason = item.reason || item.layoutReason || null;
+  if (reason) parts.push(`reason=${reason}`);
+  const element = item.element ?? item.elementId ?? item.label ?? item.text ?? null;
+  if (element) parts.push(`element=${element}`);
+  const region = formatRegion(item.region || item.firstUnexplained || item.firstMismatch);
+  if (region) parts.push(`region=${region}`);
+  return parts.length ? ` [${parts.join('; ')}]` : '';
+}
+
 function layoutSummaryText(layout) {
   if (!layout) return '';
-  return `verified ${layout.verified === true ? 'yes' : 'no'}, tolerance ${layout.tolerancePx ?? 2}px (cap ${layout.capPx ?? 2}px), max delta ${layout.maxDeltaPx ?? 'n/a'}px, only layout ${layout.onlyLayout === true ? 'yes' : 'no'}, pixel layout-only ${layout.pixelLayoutOnly === true ? 'yes' : 'no'}${layout.reason ? `, reason ${layout.reason}` : ''}`;
+  const elements = Array.isArray(layout.elements) ? layout.elements : [];
+  const verifiedCount = elements.filter((e) => e && e.verified === true).length;
+  const extras = [];
+  if (layout.blockers?.length) extras.push(`blockers=${layout.blockers.length}`);
+  if (layout.issues?.length) extras.push(`issues=${layout.issues.length}`);
+  const firstProblem = layout.blockers?.[0] || layout.issues?.[0] || null;
+  const problemText = firstProblem ? itemDetailText(firstProblem) : '';
+  return `verified ${layout.verified === true ? 'yes' : 'no'}, tolerance ${layout.tolerancePx ?? 2}px (cap ${layout.capPx ?? 2}px), max delta ${layout.maxDeltaPx ?? 'n/a'}px, only layout ${layout.onlyLayout === true ? 'yes' : 'no'}, pixel layout-only ${layout.pixelLayoutOnly === true ? 'yes' : 'no'}, element-based ${layout.elementBased === true ? 'yes' : 'no'}, elements verified ${verifiedCount}/${elements.length}${extras.length ? `, ${extras.join(', ')}` : ''}${layout.reason ? `, reason ${layout.reason}` : ''}${problemText}`;
 }
 
 function pixelSummaryText(pixel) {
@@ -109,10 +138,10 @@ export async function qaCommand(positionals, flags, context) {
         if (entry?.layout) console.log(`    layout: ${layoutSummaryText(entry.layout)}`);
       }
       for (const blocker of report.fidelity.blockers.slice(0, 20)) {
-        console.log(`  [BLOCKER][${blocker.viewport || 'global'}] ${blocker.code}: ${blocker.message}`);
+        console.log(`  [BLOCKER][${blocker.viewport || 'global'}] ${blocker.code}: ${blocker.message}${itemDetailText(blocker)}`);
       }
       for (const issue of report.issues.slice(0, 40)) {
-        console.log(`  [ERROR][${issue.viewport || '-'}] [${issue.category || ''}] ${issue.code}: ${issue.message}`);
+        console.log(`  [ERROR][${issue.viewport || '-'}] [${issue.category || ''}] ${issue.code}: ${issue.message}${itemDetailText(issue)}`);
       }
       for (const warning of report.warnings.slice(0, 20)) {
         console.log(`  [WARN][${warning.viewport || '-'}] ${warning.code}: ${warning.message}`);
@@ -142,8 +171,11 @@ export async function qaCommand(positionals, flags, context) {
         if (vp.pixel) console.log(`  pixels[${vp.name}]: ${pixelSummaryText(vp.pixel)}`);
         if (vp.layout) console.log(`  layout[${vp.name}]: ${layoutSummaryText(vp.layout)}`);
       }
-      for (const issue of issues) console.log(`  [ERROR][${issue.viewport || '-'}] ${issue.code}: ${issue.message}`);
-      for (const warning of warnings) console.log(`  [WARN][${warning.viewport || '-'}] ${warning.code}: ${warning.message}`);
+      for (const blocker of (report.fidelity?.blockers || []).slice(0, 40)) {
+        console.log(`  [BLOCKER][${blocker.viewport || 'global'}] ${blocker.code}: ${blocker.message}${itemDetailText(blocker)}`);
+      }
+      for (const issue of issues) console.log(`  [ERROR][${issue.viewport || '-'}] ${issue.code}: ${issue.message}${itemDetailText(issue)}`);
+      for (const warning of warnings) console.log(`  [WARN][${warning.viewport || '-'}] ${warning.code}: ${warning.message}${itemDetailText(warning)}`);
     }
     return reportExitCode(report);
   }

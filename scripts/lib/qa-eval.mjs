@@ -288,6 +288,83 @@ export function evaluateLayoutMeasurements(measurements = [], tolerancePx = LAYO
   };
 }
 
+/**
+ * Validate element-based layout evidence. A section-level max delta or a
+ * neighbour-colour pixel match is never sufficient: every verified element must
+ * have a stable unique id and finite per-axis shift within the 2px cap, with
+ * unchanged width/height.
+ */
+function validateElementLayoutEvidence(source, tolerancePx = LAYOUT_TOLERANCE_CAP_PX) {
+  if (!source || typeof source !== 'object') {
+    return { valid: false, reason: 'layout_measurement_missing' };
+  }
+  const blockers = Array.isArray(source.blockers) ? source.blockers : [];
+  if (blockers.length) {
+    return { valid: false, reason: blockers[0]?.reason || blockers[0]?.code || 'layout_blocker', blocker: blockers[0] };
+  }
+  const issues = Array.isArray(source.issues) ? source.issues : [];
+  if (issues.length) {
+    return { valid: false, reason: issues[0]?.reason || issues[0]?.code || 'layout_issue', issue: issues[0] };
+  }
+  if (source.elementBased !== true) {
+    return { valid: false, reason: 'layout_measurement_missing' };
+  }
+  if (source.elementsVerified !== true) {
+    return { valid: false, reason: source.reason || 'layout_not_verified' };
+  }
+  const missing = source.missingMeasurements;
+  if ((Array.isArray(missing) && missing.length)
+    || (typeof missing === 'number' && missing > 0)
+    || source.measurementsMissing === true) {
+    return { valid: false, reason: 'layout_measurement_missing' };
+  }
+  if (source.firstUnexplained) {
+    return { valid: false, reason: 'layout_cause_unknown' };
+  }
+  const elements = Array.isArray(source.elements) ? source.elements : [];
+  if (!elements.length) {
+    return { valid: false, reason: 'layout_measurement_missing' };
+  }
+  const seen = new Set();
+  let maxDeltaPx = 0;
+  for (const element of elements) {
+    if (!element || typeof element !== 'object') {
+      return { valid: false, reason: 'layout_measurement_missing' };
+    }
+    const id = element.id === undefined || element.id === null ? '' : String(element.id).trim();
+    if (!id) return { valid: false, reason: 'element_match_ambiguous' };
+    if (seen.has(id)) return { valid: false, reason: 'element_match_ambiguous' };
+    seen.add(id);
+    if (element.verified !== true) {
+      return { valid: false, reason: element.reason || 'layout_not_verified' };
+    }
+    if (element.contentMismatch === true || element.mismatch === true) {
+      return { valid: false, reason: 'element_content_mismatch' };
+    }
+    const shiftX = Number(element.shiftX);
+    const shiftY = Number(element.shiftY);
+    if (!Number.isFinite(shiftX) || !Number.isFinite(shiftY)) {
+      return { valid: false, reason: 'layout_measurement_missing' };
+    }
+    if (Math.abs(shiftX) > LAYOUT_TOLERANCE_CAP_PX + 1e-9
+      || Math.abs(shiftY) > LAYOUT_TOLERANCE_CAP_PX + 1e-9
+      || Math.abs(shiftX) > tolerancePx + 1e-9
+      || Math.abs(shiftY) > tolerancePx + 1e-9) {
+      return { valid: false, reason: 'layout_delta_exceeds_tolerance' };
+    }
+    const widthDelta = Number(element.widthDelta ?? 0);
+    const heightDelta = Number(element.heightDelta ?? 0);
+    if (!Number.isFinite(widthDelta) || !Number.isFinite(heightDelta)) {
+      return { valid: false, reason: 'layout_measurement_missing' };
+    }
+    if (widthDelta !== 0 || heightDelta !== 0) {
+      return { valid: false, reason: 'size_change_unverified' };
+    }
+    maxDeltaPx = Math.max(maxDeltaPx, Math.abs(shiftX), Math.abs(shiftY));
+  }
+  return { valid: true, tolerancePx, maxDeltaPx, elementBased: true, elementCount: seen.size };
+}
+
 function layoutToleranceFromPixel(vp) {
   const pixel = vp?.pixel;
   if (!pixel || typeof pixel !== 'object') {
@@ -296,43 +373,41 @@ function layoutToleranceFromPixel(vp) {
   const analysis = pixel.layoutAnalysis && typeof pixel.layoutAnalysis === 'object'
     ? pixel.layoutAnalysis
     : null;
-  const layoutOnly = analysis ? analysis.layoutOnly === true : pixel.layoutOnly === true;
-  if (!layoutOnly) {
-    return { valid: false, reason: analysis?.reason || 'pixel_diff_not_layout_only' };
-  }
-  if (analysis) {
-    if (analysis.applicable !== true || analysis.verified !== true) {
-      return { valid: false, reason: analysis.reason || 'layout_not_verified' };
-    }
-    if (analysis.sizeWithinTolerance === false) return { valid: false, reason: 'size_mismatch' };
-    if (analysis.firstUnexplained) return { valid: false, reason: 'layout_cause_unknown' };
-    if (Number.isFinite(Number(analysis.differingPixels))
-      && Number.isFinite(Number(analysis.explainablePixels))
-      && Number(analysis.explainablePixels) !== Number(analysis.differingPixels)) {
-      return { valid: false, reason: 'layout_cause_unknown' };
-    }
-    const shifts = Array.isArray(analysis.shiftsUsed)
-      ? analysis.shiftsUsed
-        .map((key) => String(key).split(',').map(Number))
-        .filter((pair) => pair.length === 2 && pair.every(Number.isFinite))
-      : [];
-    if (shifts.length) {
-      const maxObserved = Math.max(...shifts.map(([dx, dy]) => Math.max(Math.abs(dx), Math.abs(dy))));
-      if (maxObserved > LAYOUT_TOLERANCE_CAP_PX) {
-        return { valid: false, reason: 'layout_delta_exceeds_tolerance' };
-      }
-      return { valid: true, tolerancePx: LAYOUT_TOLERANCE_CAP_PX, maxDeltaPx: maxObserved };
-    }
-  }
-  const rawMaxDelta = pixel.maxLayoutDeltaPx ?? pixel.maxDeltaPx;
-  if (rawMaxDelta === undefined || rawMaxDelta === null) {
+  if (!analysis) {
     return { valid: false, reason: 'layout_measurement_missing' };
   }
-  const maxDelta = Number(rawMaxDelta);
-  if (!Number.isFinite(maxDelta) || maxDelta < 0 || maxDelta > LAYOUT_TOLERANCE_CAP_PX) {
-    return { valid: false, reason: 'layout_delta_exceeds_tolerance' };
+  if (analysis.status !== 'PASS') {
+    return { valid: false, reason: analysis.reason || 'layout_not_verified', blocker: Array.isArray(analysis.blockers) ? analysis.blockers[0] : undefined, issue: Array.isArray(analysis.issues) ? analysis.issues[0] : undefined };
   }
-  return { valid: true, tolerancePx: LAYOUT_TOLERANCE_CAP_PX, maxDeltaPx: maxDelta };
+  if (analysis.applicable !== true || analysis.verified !== true || analysis.layoutOnly !== true) {
+    return { valid: false, reason: analysis.reason || 'layout_not_verified' };
+  }
+  if (pixel.layoutOnly === false) {
+    return { valid: false, reason: 'pixel_diff_not_layout_only' };
+  }
+  if (analysis.sizeWithinTolerance === false || analysis.sameSize === false) {
+    return { valid: false, reason: 'size_mismatch' };
+  }
+  if (Number.isFinite(Number(analysis.differingPixels))
+    && Number.isFinite(Number(analysis.explainablePixels))
+    && Number(analysis.explainablePixels) !== Number(analysis.differingPixels)) {
+    return { valid: false, reason: 'layout_cause_unknown' };
+  }
+  const rawTolerance = analysis.tolerancePx ?? analysis.maxShiftPx ?? LAYOUT_TOLERANCE_CAP_PX;
+  const tolerancePx = Number(rawTolerance);
+  if (!Number.isFinite(tolerancePx) || tolerancePx < 0 || tolerancePx > LAYOUT_TOLERANCE_CAP_PX) {
+    return { valid: false, reason: 'layout_tolerance_exceeds_cap' };
+  }
+  const evidence = validateElementLayoutEvidence(analysis, tolerancePx);
+  if (!evidence.valid) return evidence;
+  const declaredMax = analysis.maxDeltaPx;
+  if (declaredMax !== undefined && declaredMax !== null) {
+    const n = Number(declaredMax);
+    if (!Number.isFinite(n) || n < 0 || n > LAYOUT_TOLERANCE_CAP_PX || n > tolerancePx) {
+      return { valid: false, reason: 'layout_delta_exceeds_tolerance' };
+    }
+  }
+  return evidence;
 }
 
 function layoutToleranceOf(vp) {
@@ -341,6 +416,9 @@ function layoutToleranceOf(vp) {
     return layoutToleranceFromPixel(vp);
   }
   if (layout.causeUnknown === true) return { valid: false, reason: 'layout_cause_unknown' };
+  if (layout.status && layout.status !== 'PASS') {
+    return { valid: false, reason: layout.reason || 'layout_not_verified' };
+  }
   if (layout.verified !== true && layout.status !== 'PASS' && layout.withinTolerance !== true) {
     return { valid: false, reason: 'layout_not_verified' };
   }
@@ -355,10 +433,10 @@ function layoutToleranceOf(vp) {
     return { valid: false, reason: 'layout_measurement_missing' };
   }
   if (Array.isArray(layout.issues) && layout.issues.length) {
-    return { valid: false, reason: 'layout_issue' };
+    return { valid: false, reason: layout.issues[0]?.reason || 'layout_issue' };
   }
   if (Array.isArray(layout.blockers) && layout.blockers.length) {
-    return { valid: false, reason: 'layout_blocker' };
+    return { valid: false, reason: layout.blockers[0]?.reason || 'layout_blocker' };
   }
   if (Number(layout.nonLayoutIssueCount || 0) > 0) {
     return { valid: false, reason: 'non_layout_difference' };
@@ -376,15 +454,19 @@ function layoutToleranceOf(vp) {
     return { valid: false, reason: 'layout_tolerance_exceeds_cap' };
   }
   const rawMaxDelta = layout.maxDeltaPx ?? layout.maxOffsetPx ?? layout.maxDeviationPx ?? layout.deltaPx;
+  if (rawMaxDelta !== undefined && rawMaxDelta !== null) {
+    const maxDeltaPx = Number(rawMaxDelta);
+    if (!Number.isFinite(maxDeltaPx) || maxDeltaPx < 0
+      || maxDeltaPx > LAYOUT_TOLERANCE_CAP_PX || maxDeltaPx > tolerancePx) {
+      return { valid: false, reason: 'layout_delta_exceeds_tolerance' };
+    }
+  }
+  const evidence = validateElementLayoutEvidence(layout, tolerancePx);
+  if (!evidence.valid) return evidence;
   if (rawMaxDelta === undefined || rawMaxDelta === null) {
     return { valid: false, reason: 'layout_measurement_missing' };
   }
-  const maxDeltaPx = Number(rawMaxDelta);
-  if (!Number.isFinite(maxDeltaPx) || maxDeltaPx < 0
-    || maxDeltaPx > LAYOUT_TOLERANCE_CAP_PX || maxDeltaPx > tolerancePx) {
-    return { valid: false, reason: 'layout_delta_exceeds_tolerance' };
-  }
-  return { valid: true, tolerancePx, maxDeltaPx };
+  return evidence;
 }
 
 function pixelMetricsOf(vp) {
@@ -455,26 +537,54 @@ export function computeQaVerdict({
     const pixelMetrics = pixelMetricsOf(vp);
     const strictPixelMatch = isStrictPixelMatch(vp);
     const layoutEval = layoutToleranceOf(vp);
-    let layoutValid = Boolean(layoutEval.valid && pixelMetrics);
-    if (layoutValid && !pixelMetrics.sizeMatch) {
-      layoutValid = pixelMetrics.sizeDeltaPx !== null && pixelMetrics.sizeDeltaPx <= layoutEval.tolerancePx;
+    let layoutValid = Boolean(layoutEval.valid && layoutEval.elementBased === true && pixelMetrics);
+    if (layoutValid && (!pixelMetrics.sizeMatch || pixelMetrics.resized)) {
+      // Size-stretched/mismatched images are never resized or accepted through
+      // the layout tolerance; they stay NOT VERIFIED unless proven a failure.
+      layoutValid = false;
     }
     if (layoutValid && vp.pixel && !pixelMetrics.ok) {
-      const pixelLayoutOnly = vp.pixel.layoutOnly ?? vp.pixel.layoutAnalysis?.layoutOnly;
-      if (pixelLayoutOnly === false) layoutValid = false;
+      const analysis = vp.pixel.layoutAnalysis;
+      const layoutOnly = vp.pixel.layoutOnly ?? analysis?.layoutOnly;
+      if (layoutOnly === false) layoutValid = false;
+      if (!analysis || analysis.elementBased !== true || analysis.status !== 'PASS') layoutValid = false;
     }
     let fidelityStatus;
     if (vp.role === 'responsive-only') fidelityStatus = 'RESPONSIVE_ONLY';
     else if (vp.role === 'technical-only') fidelityStatus = 'NOT_VERIFIED';
-    else if (vp.role === 'unverified' || blockers.length) fidelityStatus = 'NOT_VERIFIED';
+    else if (vp.role === 'unverified') fidelityStatus = 'NOT_VERIFIED';
     else if (split.issues.length) fidelityStatus = 'DIFF';
+    else if (blockers.length) fidelityStatus = 'NOT_VERIFIED';
     else if (pixelMetrics && !pixelMetrics.ok) {
       // Absolute differing pixels / size mismatch stay DIFF unless either the
-      // user approved a pixel_diff exception or layout-only verification proves
-      // every difference is a <=2px layout shift with all non-layout checks intact.
+      // user approved a pixel_diff exception or element-based layout
+      // verification proves every difference is a <=2px layout shift with all
+      // non-layout checks intact. Missing/ambiguous measurements, stretch,
+      // overlap, edge and unexplained residues stay NOT VERIFIED.
       const pixelAccepted = split.accepted.some((issue) => issue.code === 'pixel_diff');
+      const analysisStatus = vp.pixel?.layoutAnalysis?.status;
+      const reason = layoutEval.reason || vp.pixel?.layoutAnalysis?.reason || '';
+      const confirmedLayoutFailure = analysisStatus === 'FAIL'
+        || reason === 'layout_delta_exceeds_tolerance'
+        || reason === 'element_content_mismatch'
+        || reason === 'non_layout_difference'
+        || reason === 'layout_tolerance_exceeds_cap';
+      const unverifiedLayout = analysisStatus === 'NOT_VERIFIED'
+        || reason === 'layout_measurement_missing'
+        || reason === 'element_match_ambiguous'
+        || reason === 'element_unmatched'
+        || reason === 'size_mismatch'
+        || reason === 'size_change_unverified'
+        || reason === 'element_overlap_unverified'
+        || reason === 'edge_unverified'
+        || reason === 'layout_cause_unknown'
+        || reason === 'layout_not_verified'
+        || reason === 'unmeasured_difference'
+        || reason === 'layout_unmeasured_difference';
       if (pixelAccepted) fidelityStatus = 'PASS_WITH_EXCEPTIONS';
       else if (layoutValid) fidelityStatus = 'WITHIN_TOLERANCE';
+      else if (confirmedLayoutFailure) fidelityStatus = 'DIFF';
+      else if (unverifiedLayout) fidelityStatus = 'NOT_VERIFIED';
       else fidelityStatus = 'DIFF';
     } else if (split.accepted.length) fidelityStatus = 'PASS_WITH_EXCEPTIONS';
     else if (strictPixelMatch) fidelityStatus = 'MATCH';

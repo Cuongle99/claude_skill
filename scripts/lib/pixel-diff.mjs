@@ -1,4 +1,5 @@
 import zlib from 'node:zlib';
+import { verifyLayoutRegionsDiff } from './layout-verify.mjs';
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -191,223 +192,15 @@ function sameRgba(dataA, indexA, dataB, indexB) {
  * caused by an image-size difference are allowed only when every dimension delta
  * is <= maxShiftPx and each strip pixel matches a neighbor in the other image.
  */
+/**
+ * Backwards-compatible entry point. Layout tolerance requires matched element
+ * measurements (options.elements / layoutElements / regions); without them the
+ * result is NOT_VERIFIED instead of using a neighbor-color heuristic.
+ */
 export function verifyLayoutOnlyDiff(expectedInput, actualInput, options = {}) {
   const expected = expectedInput?.data && expectedInput?.width ? expectedInput : decodePng(expectedInput);
   const actual = actualInput?.data && actualInput?.width ? actualInput : decodePng(actualInput);
-  const rawMaxShift = Number(options.maxShiftPx ?? options.layoutTolerancePx ?? LAYOUT_TOLERANCE_CAP_PX);
-  const maxShiftPx = Number.isFinite(rawMaxShift) ? Math.max(0, Math.floor(rawMaxShift)) : LAYOUT_TOLERANCE_CAP_PX;
-  const widthDelta = Math.abs(expected.width - actual.width);
-  const heightDelta = Math.abs(expected.height - actual.height);
-  const sizeDeltaPx = Math.max(widthDelta, heightDelta);
-  const sameSize = widthDelta === 0 && heightDelta === 0;
-  if (!sameSize && sizeDeltaPx > maxShiftPx) {
-    return {
-      applicable: false,
-      verified: false,
-      layoutOnly: false,
-      identical: false,
-      sameSize: false,
-      sizeWithinTolerance: false,
-      sizeDeltaPx,
-      widthDelta,
-      heightDelta,
-      maxShiftPx,
-      reason: 'size_mismatch_exceeds_tolerance',
-      shiftsUsed: [],
-      explainablePixels: 0,
-      firstUnexplained: null,
-    };
-  }
-  const width = Math.max(expected.width, actual.width);
-  const height = Math.max(expected.height, actual.height);
-  const inExpected = (x, y) => x >= 0 && y >= 0 && x < expected.width && y < expected.height;
-  const inActual = (x, y) => x >= 0 && y >= 0 && x < actual.width && y < actual.height;
-  const shiftsUsed = new Set();
-  let differingPixels = 0;
-  let explainablePixels = 0;
-  const fail = (x, y, kind, reason = 'unexplained_difference') => {
-    const expectedPixel = inExpected(x, y) ? [...expected.data.subarray((y * expected.width + x) * 4, (y * expected.width + x) * 4 + 4)] : null;
-    const actualPixel = inActual(x, y) ? [...actual.data.subarray((y * actual.width + x) * 4, (y * actual.width + x) * 4 + 4)] : null;
-    return {
-      applicable: true,
-      verified: false,
-      layoutOnly: false,
-      identical: false,
-      sameSize,
-      sizeWithinTolerance: true,
-      sizeDeltaPx,
-      widthDelta,
-      heightDelta,
-      maxShiftPx,
-      reason,
-      shiftsUsed: [...shiftsUsed],
-      explainablePixels,
-      differingPixels,
-      firstUnexplained: { x, y, kind, expected: expectedPixel, actual: actualPixel },
-    };
-  };
-  const candidateShifts = (x, y) => {
-    const candidates = [];
-    const eo = (y * expected.width + x) * 4;
-    const ao = (y * actual.width + x) * 4;
-    for (let dy = -maxShiftPx; dy <= maxShiftPx; dy += 1) {
-      for (let dx = -maxShiftPx; dx <= maxShiftPx; dx += 1) {
-        if (dx === 0 && dy === 0) continue;
-        const ex = x - dx;
-        const ey = y - dy;
-        const ax = x + dx;
-        const ay = y + dy;
-        if (!inExpected(ex, ey) || !inActual(ax, ay)) continue;
-        const eNeighbor = (ey * expected.width + ex) * 4;
-        const aNeighbor = (ay * actual.width + ax) * 4;
-        if (sameRgba(actual.data, ao, expected.data, eNeighbor)
-          && sameRgba(expected.data, eo, actual.data, aNeighbor)) {
-          candidates.push([dx, dy]);
-        }
-      }
-    }
-    return candidates;
-  };
-  // Mark overlap-difference pixels; non-overlap strips are checked separately.
-  const diffMask = new Uint8Array(width * height);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const ie = inExpected(x, y);
-      const ia = inActual(x, y);
-      if (ie && ia) {
-        const eo = (y * expected.width + x) * 4;
-        const ao = (y * actual.width + x) * 4;
-        if (sameRgba(expected.data, eo, actual.data, ao)) continue;
-        differingPixels += 1;
-        if (!candidateShifts(x, y).length) return fail(x, y, 'overlap_difference');
-        diffMask[y * width + x] = 1;
-      } else if (ie) {
-        // Pixel exists only in expected (e.g. expected section is 1-2px taller/wider).
-        differingPixels += 1;
-        const eo = (y * expected.width + x) * 4;
-        let found = false;
-        for (let dy = -maxShiftPx; dy <= maxShiftPx && !found; dy += 1) {
-          for (let dx = -maxShiftPx; dx <= maxShiftPx; dx += 1) {
-            const ax = x + dx;
-            const ay = y + dy;
-            if (!inActual(ax, ay)) continue;
-            if (sameRgba(expected.data, eo, actual.data, (ay * actual.width + ax) * 4)) {
-              found = true;
-              shiftsUsed.add(`${-dx},${-dy}`);
-              break;
-            }
-          }
-        }
-        if (!found) return fail(x, y, 'expected_only_pixel');
-        explainablePixels += 1;
-      } else {
-        // Pixel exists only in actual.
-        differingPixels += 1;
-        const ao = (y * actual.width + x) * 4;
-        let found = false;
-        for (let dy = -maxShiftPx; dy <= maxShiftPx && !found; dy += 1) {
-          for (let dx = -maxShiftPx; dx <= maxShiftPx; dx += 1) {
-            const ex = x + dx;
-            const ey = y + dy;
-            if (!inExpected(ex, ey)) continue;
-            if (sameRgba(actual.data, ao, expected.data, (ey * expected.width + ex) * 4)) {
-              found = true;
-              shiftsUsed.add(`${dx},${dy}`);
-              break;
-            }
-          }
-        }
-        if (!found) return fail(x, y, 'actual_only_pixel');
-        explainablePixels += 1;
-      }
-    }
-  }
-  // Every connected difference region must be explained by one consistent shift.
-  // This rejects content/font/shape changes even when individual pixels happen to
-  // match a neighbor color (e.g. a small shape growing into another shape).
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const start = y * width + x;
-      if (diffMask[start] !== 1) continue;
-      const queue = [start];
-      diffMask[start] = 2;
-      let intersection = null;
-      for (let head = 0; head < queue.length; head += 1) {
-        const pos = queue[head];
-        const px = pos % width;
-        const py = (pos - px) / width;
-        const candidates = candidateShifts(px, py);
-        if (!candidates.length) return fail(px, py, 'overlap_difference');
-        if (intersection === null) {
-          intersection = new Set(candidates.map(([dx, dy]) => `${dx},${dy}`));
-        } else {
-          for (const key of [...intersection]) {
-            if (!candidates.some(([dx, dy]) => `${dx},${dy}` === key)) intersection.delete(key);
-          }
-        }
-        if (!intersection || intersection.size === 0) {
-          return fail(px, py, 'inconsistent_layout_shift', 'inconsistent_layout_shift');
-        }
-        for (let ny = Math.max(0, py - 1); ny <= Math.min(height - 1, py + 1); ny += 1) {
-          for (let nx = Math.max(0, px - 1); nx <= Math.min(width - 1, px + 1); nx += 1) {
-            if (nx === px && ny === py) continue;
-            const neighbor = ny * width + nx;
-            if (diffMask[neighbor] === 1) {
-              diffMask[neighbor] = 2;
-              queue.push(neighbor);
-            }
-          }
-        }
-      }
-      if (intersection && intersection.size) {
-        const chosen = [...intersection].sort((a, b) => {
-          const [ax, ay] = a.split(',').map(Number);
-          const [bx, by] = b.split(',').map(Number);
-          const da = Math.abs(ax) + Math.abs(ay);
-          const db = Math.abs(bx) + Math.abs(by);
-          return da - db || ax - bx || ay - by;
-        })[0];
-        shiftsUsed.add(chosen);
-      }
-      explainablePixels += queue.length;
-    }
-  }
-  if (differingPixels === 0) {
-    return {
-      applicable: false,
-      verified: true,
-      layoutOnly: false,
-      identical: true,
-      sameSize: true,
-      sizeWithinTolerance: true,
-      sizeDeltaPx: 0,
-      widthDelta: 0,
-      heightDelta: 0,
-      maxShiftPx,
-      reason: 'identical',
-      shiftsUsed: [],
-      explainablePixels: 0,
-      differingPixels: 0,
-      firstUnexplained: null,
-    };
-  }
-  return {
-    applicable: true,
-    verified: true,
-    layoutOnly: true,
-    identical: false,
-    sameSize,
-    sizeWithinTolerance: true,
-    sizeDeltaPx,
-    widthDelta,
-    heightDelta,
-    maxShiftPx,
-    reason: 'layout_shift_only',
-    shiftsUsed: [...shiftsUsed],
-    explainablePixels,
-    differingPixels,
-    firstUnexplained: null,
-  };
+  return verifyLayoutRegionsDiff(expected, actual, options);
 }
 
 /**
@@ -507,6 +300,10 @@ export function diffImages(expectedInput, actualInput, options = {}) {
       { width: actual.width, height: actual.height, data: actual.data },
       {
         maxShiftPx: options.maxShiftPx ?? options.layoutTolerancePx ?? LAYOUT_TOLERANCE_CAP_PX,
+        tolerancePx: options.tolerancePx ?? options.layoutTolerancePx ?? options.maxShiftPx,
+        elements: options.elements ?? options.layoutElements ?? options.regions,
+        blockers: options.blockers,
+        missingMeasurements: options.missingMeasurements,
       },
     );
   return {

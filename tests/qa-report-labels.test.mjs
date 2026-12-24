@@ -227,9 +227,15 @@ function withinToleranceReport() {
     identical: false,
     layoutOnly: true,
     layoutAnalysis: {
+      status: 'PASS',
       applicable: true,
       verified: true,
       layoutOnly: true,
+      elementBased: true,
+      elementsVerified: true,
+      elements: [{ id: 'hero-title', label: 'Hero title', shiftX: 1, shiftY: 0, widthDelta: 0, heightDelta: 0, verified: true, status: 'PASS' }],
+      blockers: [],
+      issues: [],
       identical: false,
       sameSize: true,
       sizeWithinTolerance: true,
@@ -250,6 +256,12 @@ function withinToleranceReport() {
     status: 'PASS',
     withinTolerance: true,
     onlyLayout: true,
+    elementBased: true,
+    elementsVerified: true,
+    elements: [{ id: 'hero-title', label: 'Hero title', shiftX: 1, shiftY: 0, widthDelta: 0, heightDelta: 0, verified: true, status: 'PASS' }],
+    blockers: [],
+    issues: [],
+    reason: 'layout_shift_only',
     tolerancePx: 2,
     capPx: 2,
     maxDeltaPx: 1.5,
@@ -353,6 +365,7 @@ test('HTML report shows ĐẠT TRONG DUNG SAI for verified 1-2px layout-only dif
   assert.match(html, /Within tolerance \(2px layout\):[\s\S]*?>YES \(ĐẠT TRONG DUNG SAI\)</);
   assert.match(html, /Layout tolerance: tolerance <strong>2px<\/strong> \(cap 2px\), max measured delta <strong>1\.5px<\/strong>.*verified: <strong>yes<\/strong>/);
   assert.match(html, /PASS_WITHIN_TOLERANCE \(ĐẠT TRONG DUNG SAI\)/);
+  assert.match(html, /element-based: <strong>yes<\/strong>, elements verified: <strong>1\/1<\/strong>/);
 });
 
 test('CLI qa report shows ĐẠT TRONG DUNG SAI and MATCH 100%: NO for layout-only tolerance', () => {
@@ -368,7 +381,81 @@ test('CLI qa report shows ĐẠT TRONG DUNG SAI and MATCH 100%: NO for layout-on
     assert.equal(result.status, 0, result.stderr || result.stdout);
     assert.match(result.stdout, /QA PASS_WITHIN_TOLERANCE \(ĐẠT TRONG DUNG SAI\)/);
     assert.match(result.stdout, /MATCH 100%: NO, within tolerance: YES/);
-    assert.match(result.stdout, /layout\[desktop\]: verified yes, tolerance 2px \(cap 2px\), max delta 1\.5px, only layout yes, pixel layout-only yes/);
+    assert.match(result.stdout, /layout\[desktop\]: verified yes, tolerance 2px \(cap 2px\), max delta 1\.5px, only layout yes, pixel layout-only yes, element-based yes, elements verified 1\/1/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function notVerifiedLayoutBlockerReport() {
+  const blocker = {
+    viewport: 'desktop',
+    code: 'element_match_ambiguous',
+    reason: 'element_match_ambiguous',
+    element: 'text:h2|same heading',
+    region: { x: 10, y: 20, width: 80, height: 30 },
+    message: 'Element match is ambiguous for "same heading"; cannot verify layout shift.',
+  };
+  const base = onePixelReport({
+    ok: false,
+    verified: false,
+    match100: false,
+    statusLabel: 'CHƯA XÁC MINH',
+    summary: {
+      ...onePixelReport().summary,
+      status: 'NOT_VERIFIED',
+      statusLabel: 'CHƯA XÁC MINH',
+      fidelity: 'NOT_VERIFIED',
+      issues: 0,
+      blockers: 1,
+    },
+    issues: [],
+  });
+  base.fidelity = {
+    ...base.fidelity,
+    status: 'NOT_VERIFIED',
+    blockers: [blocker],
+    attributeTable: [],
+  };
+  base.viewports[0] = {
+    ...base.viewports[0],
+    issues: [],
+    fidelity: {
+      ...base.viewports[0].fidelity,
+      status: 'NOT_VERIFIED',
+      issues: [],
+      blockers: [blocker],
+      attributeTable: [],
+    },
+  };
+  return base;
+}
+
+test('HTML report shows blocker reason with element and region when available', () => {
+  const html = buildQaHtml(notVerifiedLayoutBlockerReport(), '.');
+  assert.match(html, /Verification blockers \(NOT VERIFIED\)/);
+  assert.match(html, /<th>Reason<\/th><th>Element<\/th><th>Region<\/th>/);
+  assert.match(html, /element_match_ambiguous/);
+  assert.match(html, /text:h2\|same heading/);
+  assert.match(html, /x=10, y=20, 80x30/);
+  assert.match(html, /Element match is ambiguous for &quot;same heading&quot;/);
+});
+
+test('CLI qa report prints blocker reason with element and region and exits NOT VERIFIED', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'leo-ui-kit-qa-blocker-'));
+  try {
+    fs.writeFileSync(path.join(dir, '.leo-ui-kit.json'), JSON.stringify({ schemaVersion: 1, theme: 'demo_theme' }));
+    const reportPath = path.join(dir, 'qa-report.json');
+    fs.writeFileSync(reportPath, JSON.stringify(notVerifiedLayoutBlockerReport(), null, 2));
+    const result = spawnSync(process.execPath, [cli, 'qa', 'report', '--report', reportPath, '--config', path.join(dir, '.leo-ui-kit.json')], {
+      cwd: dir,
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 3, result.stderr || result.stdout);
+    assert.match(result.stdout, /QA NOT_VERIFIED \(CHƯA XÁC MINH\)/);
+    assert.match(result.stdout, /\[BLOCKER\]\[desktop\] element_match_ambiguous/);
+    assert.match(result.stdout, /reason=element_match_ambiguous; element=text:h2\|same heading; region=x=10,y=20,80x30/);
+    assert.match(result.stdout, /Element match is ambiguous for "same heading"/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

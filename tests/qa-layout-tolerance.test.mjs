@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compareWithReference } from '../scripts/lib/qa.mjs';
-import { LAYOUT_TOLERANCE_CAP_PX } from '../scripts/lib/qa-eval.mjs';
+import { diffImages } from '../scripts/lib/pixel-diff.mjs';
+import { computeQaVerdict, LAYOUT_TOLERANCE_CAP_PX, QA_STATUS } from '../scripts/lib/qa-eval.mjs';
 
 function makeInput({
   height = 200,
@@ -115,4 +116,123 @@ test('missing layout measurements are recorded and cannot verify layout toleranc
   const result = compareWithReference(input);
   assert.ok(result.layout.missingMeasurements.length > 0);
   assert.equal(result.layout.missingMeasurements.some((m) => m.property === 'rect' || m.property === 'padding'), true);
+});
+
+test('layout elements use stable unique identifiers and same-origin coordinates', () => {
+  const input = makeInput({ textY: 12 });
+  input.refSection.rect.x = 5;
+  input.refSection.rect.y = 100;
+  input.details.typography[0].rect = { x: 15, y: 110, width: 80, height: 30 };
+  input.localProbe.root.rect.x = 5;
+  input.localProbe.root.rect.y = 100;
+  input.localProbe.textSamples[0].rect = { x: 15, y: 112, width: 80, height: 30 };
+  const result = compareWithReference(input);
+  assert.equal(result.layout.elements.length, 1);
+  const element = result.layout.elements[0];
+  assert.equal(element.id, 'text:h2|hello');
+  assert.equal(element.unique, true);
+  assert.deepEqual(element.expectedRect, { x: 10, y: 10, width: 80, height: 30 });
+  assert.deepEqual(element.actualRect, { x: 10, y: 12, width: 80, height: 30 });
+  assert.equal(result.layout.measuredCount, result.layout.measurements.length);
+  assert.equal(result.layout.missingMeasurements.length, 0);
+  // Measurements carry the same stable element identifier for per-element checks.
+  assert.ok(result.layout.measurements.filter((m) => m.property === 'positionY').every((m) => m.elementId === 'text:h2|hello'));
+});
+
+test('duplicate text makes element matching ambiguous and blocks automatic layout tolerance', () => {
+  const duplicateLocal = makeInput();
+  duplicateLocal.localProbe.textSamples.push({
+    ...duplicateLocal.localProbe.textSamples[0],
+    rect: { x: 10, y: 10, width: 80, height: 30 },
+  });
+  const resultLocal = compareWithReference(duplicateLocal);
+  assert.equal(resultLocal.layout.elements.length, 0);
+  assert.ok(resultLocal.layout.ambiguousElements.some((e) => e.id === 'text:h2|hello' && e.reason === 'element_match_ambiguous'));
+  assert.ok(resultLocal.layout.missingMeasurements.some((m) => m.elementId === 'text:h2|hello' && m.reason === 'element_match_ambiguous'));
+
+  const duplicateRef = makeInput();
+  duplicateRef.details.typography.push({ ...duplicateRef.details.typography[0] });
+  const resultRef = compareWithReference(duplicateRef);
+  assert.equal(resultRef.layout.elements.length, 0);
+  assert.ok(resultRef.layout.ambiguousElements.some((e) => e.id === 'text:h2|hello' && e.reason === 'element_match_ambiguous'));
+  assert.ok(resultRef.layout.missingMeasurements.some((m) => m.elementId === 'text:h2|hello' && m.reason === 'element_match_ambiguous'));
+});
+
+test('missing baseline geometry for a matched element is recorded as a missing measurement, not inferred', () => {
+  const input = makeInput();
+  delete input.details.typography[0].rect;
+  const result = compareWithReference(input);
+  assert.equal(result.layout.elements.length, 0);
+  assert.ok(result.layout.missingMeasurements.some((m) => m.elementId === 'text:h2|hello' && m.property === 'rect'));
+});
+
+function redBoxImage(top) {
+  const width = 100;
+  const height = 100;
+  const data = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const inside = x >= 10 && x < 90 && y >= top && y < top + 30;
+      const c = inside ? [255, 0, 0, 255] : [255, 255, 255, 255];
+      const o = (y * width + x) * 4;
+      data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = c[3];
+    }
+  }
+  return { width, height, data };
+}
+
+test('compareWithReference matched elements drive the pixel verifier and QA verdict for 1px/2px shifts', () => {
+  for (const shift of [1, 2]) {
+    const ref = compareWithReference(makeInput({ textY: 10 + shift }));
+    assert.equal(ref.issues.length, 0);
+    assert.equal(ref.layout.elements.length, 1);
+    assert.equal(ref.layout.elements[0].id, 'text:h2|hello');
+    const pixel = diffImages(redBoxImage(10), redBoxImage(10 + shift), { elements: ref.layout.elements });
+    assert.equal(pixel.layoutAnalysis.status, 'PASS');
+    assert.equal(pixel.layoutAnalysis.elementBased, true);
+    assert.equal(pixel.layoutAnalysis.elementsVerified, true);
+    assert.equal(pixel.layoutAnalysis.elements[0].id, 'text:h2|hello');
+    assert.equal(pixel.layoutAnalysis.elements[0].shiftY, shift);
+    const layout = {
+      verified: true,
+      status: 'PASS',
+      withinTolerance: true,
+      onlyLayout: true,
+      elementBased: true,
+      elementsVerified: true,
+      elements: pixel.layoutAnalysis.elements,
+      tolerancePx: 2,
+      capPx: 2,
+      maxDeltaPx: pixel.layoutAnalysis.maxDeltaPx,
+      measuredCount: ref.layout.measuredCount,
+      missingMeasurements: [],
+      failures: [],
+      blockers: [],
+      issues: [],
+      pixelLayoutOnly: true,
+      sizeWithinTolerance: true,
+      nonLayoutIssueCount: 0,
+      reason: 'layout_shift_only',
+    };
+    const verdict = computeQaVerdict({
+      mode: 'full',
+      requiredCompareViewports: ['desktop'],
+      viewports: [{
+        name: 'desktop',
+        role: 'compare',
+        technicalStatus: 'PASS',
+        technicalIssues: [],
+        fidelityIssues: ref.issues,
+        fidelityBlockers: [],
+        fidelityStatus: 'WITHIN_TOLERANCE',
+        pixelPerfect: false,
+        pixel,
+        layout,
+      }],
+    });
+    assert.equal(verdict.status, QA_STATUS.PASS_WITHIN_TOLERANCE);
+    assert.equal(verdict.statusLabel, 'ĐẠT TRONG DUNG SAI');
+    assert.equal(verdict.match100, false);
+    assert.equal(verdict.withinTolerance, true);
+  }
 });
