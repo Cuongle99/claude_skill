@@ -12,7 +12,7 @@ Read these first (or read the matching `SKILL.md` directly if the Skill tool is 
 
 - `${CLAUDE_PLUGIN_ROOT}/references/contract.md` — hard rules and source priority (**required**; read it before any phase).
 - `${CLAUDE_PLUGIN_ROOT}/references/workflow-state.md` — states, gates, handoff.
-- `${CLAUDE_PLUGIN_ROOT}/references/design-sources.md` — Figma vs demo site.
+- `${CLAUDE_PLUGIN_ROOT}/references/design-sources.md` — shared source rules, then **only** the matching source file: `references/design-sources-figma.md` for a Figma node link, `references/design-sources-demo.md` for a demo site/HTML/image (both only when the user supplies both).
 
 Run commands with `node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" ...` (PowerShell: `node "$env:CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" ...`). If the variable is not available, resolve the loaded plugin path once and keep using it. Each phase skill embeds the exact commands it needs; use `references/cli.md` only as a fallback when a flag you need is not listed in the active skill.
 
@@ -66,18 +66,6 @@ Use these skills in sequence; read their `SKILL.md` if Skill invocation is unava
 - Any need to change profile, hook, language or another section: stop and ask; not part of the normal flow.
 
 Use AskUserQuestion when available for genuine choices; otherwise ask a concise numbered question. Do not block on decisions that are already settled in the blueprint/user message. Keep asking only for what cannot be inferred.
-
-## Non-negotiables (repeat)
-
-- Never create/switch/change profiles or write languages other than the shop default (`id_lang`).
-- Exactly one section per build turn; no other section or order changes. Feedback stays on the current section until the user explicitly approves moving on.
-- Re-open the exact source immediately before any build/fix.
-- Live Edit controls first; SCSS only for verified gaps, scoped under a dedicated class, written into the built profile's own SCSS file (`profiles/<profileKey>.scss` of the target profile — not the shared `front.scss`); build asset with the toolkit.
-- Only edit files inside the selected theme folder (`config.paths.themeDir`, `themes/<theme>/`); plugin artifacts stay in the workspace. Never edit module/core/other-theme files.
-- Avoid `.tpl` edits: only override a template the selected theme lacks into its override path inside the theme (never the module copy or another theme), only when truly necessary and after user confirmation (contract Gate 12).
-- No raw SQL, no sample XML edits, no core/widget PHP or module `.tpl` edits, no inline CSS/HTML styles, no fake purchase markup.
-- No tokens, cookies, credentials or admin URLs with tokens in files/logs/reports.
-- QA PASS is not user approval. Never claim pixel parity while differences remain.
 
 ## End of turn
 

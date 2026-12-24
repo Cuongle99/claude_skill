@@ -58,4 +58,4 @@ When docs mention another theme name or path, resolve the real theme/paths from 
 - Run directory: `tmp/leo-ui-kit/runs/<run-id>/` with `run.json`, `reference/`, `spec.md`, `runtime.json`, `blueprint.json`, `backups/`, `apply-*.json`, `asset-build.json`, `qa/qa-report.json|html`.
 - Media manifest default: `tmp/leo-ui-kit/media/manifest.json`; staging: `tmp/homepage-images/` unless config says otherwise.
 - `.leo-ui-kit.json` is facts/commands only; no credentials.
-- Use `references/modules/*.md` for detailed product/menu/slideshow/blog procedures and `references/design-sources.md` for Figma vs demo rules.
+- Use `references/modules/*.md` for detailed product/menu/slideshow/blog procedures, `references/design-sources.md` for shared source/baseline rules, then only the matching source file: `references/design-sources-figma.md` for Figma or `references/design-sources-demo.md` for demo/HTML/image.

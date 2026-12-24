@@ -8,7 +8,7 @@ argument-hint: "<Figma node URL | demo site URL | HTML/image path> [--run <run-i
 
 > **Plugin root (`$CLAUDE_PLUGIN_ROOT`)**: every `${CLAUDE_PLUGIN_ROOT}` path and command in this skill means this plugin's root folder — the folder that contains `scripts/leo.mjs`, `references/` and `skills/`. Claude Code sets that variable automatically. In Codex, Antigravity or another agent, set it once before running commands here: `CLAUDE_PLUGIN_ROOT="$(cd "$(dirname "<absolute path to this SKILL.md>")/../.." && pwd)"` (skills live at `<root>/skills/<name>/SKILL.md`; PowerShell: `$env:CLAUDE_PLUGIN_ROOT = (Resolve-Path "<absolute path to this SKILL.md>/../..").Path`).
 
-Read `${CLAUDE_PLUGIN_ROOT}/references/design-sources.md`, `${CLAUDE_PLUGIN_ROOT}/references/contract.md` (if not already read in this session), `${CLAUDE_PLUGIN_ROOT}/references/workflow-state.md`, and the spec template `${CLAUDE_PLUGIN_ROOT}/references/templates/section-spec.md`. Also read the project's design-analysis guidance if `config.docsDir` has one, plus `runtime snapshot` for profile/hook candidates.
+Read `${CLAUDE_PLUGIN_ROOT}/references/design-sources.md` and **only** the matching source file based on the given input — `references/design-sources-figma.md` for a Figma node link, `references/design-sources-demo.md` for a demo site URL/HTML/image (read both only when the user supplies both). Also read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` (if not already read in this session), `${CLAUDE_PLUGIN_ROOT}/references/workflow-state.md`, and the spec template `${CLAUDE_PLUGIN_ROOT}/references/templates/section-spec.md`. Also read the project's design-analysis guidance if `config.docsDir` has one, plus `runtime snapshot` for profile/hook candidates.
 
 Commands used in this skill:
 
@@ -33,6 +33,8 @@ This phase does **not** write layout, product templates, media uploads or module
 
 ## 1A. Figma source
 
+Follow `references/design-sources-figma.md`.
+
 1. Open the **exact node** in the Figma tab the user has open (if you cannot access the node, stop and ask; do not invent numbers). Inspect the parent frame, preceding/following/sibling nodes, Auto Layout gap/padding, constraints, typography, fills, strokes, effects, variants/prototype states.
 2. Record desktop measurements with confidence, plus the **frame size** and the **spacing to surrounding parts** (gap/padding above, below, left/right; parent Auto Layout) in `spec.md`.
 3. **Export the exact node as the baseline image** (Figma → Export → PNG, 1x, width == frame width) and import it into the run's reference baseline:
@@ -46,6 +48,8 @@ This phase does **not** write layout, product templates, media uploads or module
 5. Do not store Figma credentials/tokens; do not automate via private APIs. If the user supplies screenshots/copies instead, record what is estimated. Record the node link/name, parent frame, node/frame dimensions, baseline path/section index, and source timestamp in `spec.md`. Before any later build/fix, re-open that node and update the spec if its values changed.
 
 ## 1B. Demo site / imported source
+
+Follow `references/design-sources-demo.md`.
 
 1. Capture an immutable baseline (this can create the run if no `--run`/`--out` is passed):
    ```bash
