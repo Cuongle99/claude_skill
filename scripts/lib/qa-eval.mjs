@@ -193,27 +193,101 @@ export function buildViewportPlan({
   };
 }
 
-export function normalizeExceptions(value) {
-  if (!value) return [];
-  const list = Array.isArray(value) ? value : (Array.isArray(value.exceptions) ? value.exceptions : []);
-  return list
-    .filter((item) => item && item.code && item.reason)
-    .map((item) => ({
-      viewport: item.viewport === undefined || item.viewport === null ? '*' : item.viewport,
-      code: String(item.code),
-      property: item.property ? String(item.property) : null,
-      text: item.text ? String(item.text) : null,
-      reason: String(item.reason),
-      approvedBy: item.approvedBy ? String(item.approvedBy) : null,
-    }));
+export function normalizeExceptions(value, options = {}) {
+  if (value === undefined || value === false) return [];
+  const suffix = options.source ? ` (${options.source})` : '';
+  let list;
+  if (Array.isArray(value)) {
+    list = value;
+  } else if (value && typeof value === 'object' && Array.isArray(value.exceptions)) {
+    list = value.exceptions;
+  } else {
+    throw new Error(`Invalid QA exceptions${suffix}: expected an array or { "exceptions": [...] }.`);
+  }
+  return list.map((item, index) => {
+    const fail = (message) => {
+      throw new Error(`Invalid QA exception${suffix} #${index + 1}: ${message}`);
+    };
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      fail('each exception must be an object.');
+    }
+    const code = typeof item.code === 'string' ? item.code.trim() : '';
+    if (!code) fail('"code" is required and must not be empty.');
+    if (code === '*') fail('"code" must not be "*"; name the specific exception code.');
+    if (!FIDELITY_EXCEPTION_CODES.has(code)) {
+      fail(`"code" "${code}" is not supported (allowed: ${[...FIDELITY_EXCEPTION_CODES].join(', ')}).`);
+    }
+    const viewport = typeof item.viewport === 'string' ? item.viewport.trim() : '';
+    if (!viewport) fail('"viewport" is required and must not be empty.');
+    if (viewport === '*') fail('"viewport" must not be "*"; name the exact viewport.');
+    const reason = typeof item.reason === 'string' ? item.reason.trim() : '';
+    if (!reason) fail('"reason" is required.');
+    if (item.approvedBy !== 'user') fail('"approvedBy" must be "user".');
+    const userMessage = typeof item.userMessage === 'string' ? item.userMessage.trim() : '';
+    if (!userMessage) fail('"userMessage" is required: quote the user\'s approval message verbatim.');
+
+    let region = null;
+    let maxDiffPixels = null;
+    let property = typeof item.property === 'string' ? item.property.trim() : '';
+    let text = typeof item.text === 'string' ? item.text.trim() : '';
+
+    if (code === 'pixel_diff') {
+      const raw = item.region;
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        fail('"region" is required for pixel_diff: { "x", "y", "width", "height" }.');
+      }
+      const x = Number(raw.x);
+      const y = Number(raw.y);
+      const w = Number(raw.width ?? raw.w);
+      const h = Number(raw.height ?? raw.h);
+      if (![x, y, w, h].every(Number.isFinite)) {
+        fail('"region" for pixel_diff requires finite numbers x, y, width, height.');
+      }
+      if (w <= 0) fail('"region.width" must be greater than 0.');
+      if (h <= 0) fail('"region.height" must be greater than 0.');
+      if (x < 0 || y < 0) fail('"region.x" and "region.y" must be >= 0.');
+      region = { x, y, width: w, height: h };
+      if (item.maxDiffPixels === undefined || item.maxDiffPixels === null || item.maxDiffPixels === '') {
+        fail('"maxDiffPixels" is required for pixel_diff and must be a non-negative integer.');
+      }
+      const max = Number(item.maxDiffPixels);
+      if (!Number.isInteger(max) || max < 0) {
+        fail('"maxDiffPixels" must be a non-negative integer.');
+      }
+      maxDiffPixels = max;
+      property = '';
+      text = '';
+    } else {
+      if (!property) fail(`"property" is required for ${code}.`);
+      if (code === 'reference_style_mismatch' && !text) {
+        fail('"text" is required for reference_style_mismatch.');
+      }
+      region = null;
+      maxDiffPixels = null;
+    }
+
+    return {
+      viewport,
+      code,
+      property: property || null,
+      text: text || null,
+      reason,
+      approvedBy: 'user',
+      userMessage,
+      region,
+      maxDiffPixels,
+    };
+  });
 }
 
 function exceptionMatches(ex, issue) {
   if (!FIDELITY_EXCEPTION_CODES.has(issue.code)) return false;
-  if (ex.code !== '*' && ex.code !== issue.code) return false;
-  if (ex.viewport && ex.viewport !== '*' && ex.viewport !== issue.viewport) return false;
-  if (ex.property && ex.property !== issue.property) return false;
-  if (ex.text) {
+  if (ex.code !== issue.code) return false;
+  if (ex.viewport !== issue.viewport) return false;
+  if (ex.code === 'pixel_diff') return true;
+  if (!ex.property || ex.property !== issue.property) return false;
+  if (ex.code === 'reference_style_mismatch') {
+    if (!ex.text) return false;
     const haystack = `${issue.text || ''} ${issue.message || ''}`.toLowerCase();
     if (!haystack.includes(ex.text.toLowerCase())) return false;
   }
@@ -232,13 +306,133 @@ export function applyExceptions(issues, exceptions, viewportName) {
       accepted.push({
         ...issue,
         accepted: true,
-        exception: { reason: match.reason, approvedBy: match.approvedBy },
+        exception: {
+          reason: match.reason,
+          approvedBy: match.approvedBy,
+          userMessage: match.userMessage,
+          region: match.region,
+          maxDiffPixels: match.maxDiffPixels,
+        },
       });
     } else {
       unaccepted.push(issue);
     }
   }
   return { issues: unaccepted, accepted };
+}
+
+/**
+ * Verify pixel_diff exceptions against the pixel metrics and region analysis.
+ * Only differing pixels inside every approved region are ignored; any pixel
+ * outside all approved regions, any region exceeding maxDiffPixels, any total
+ * region area above 50% of the section, or any image size mismatch fails.
+ */
+export function evaluatePixelExceptions(exceptions, pixel) {
+  const list = Array.isArray(exceptions) ? exceptions : [];
+  if (!list.length) return { ok: false, reason: 'no_pixel_exceptions', errors: [], stats: [] };
+  const errors = [];
+  const fail = (reason, message, extra = {}) => errors.push({ reason, message, ...extra });
+  if (!pixel || typeof pixel !== 'object') {
+    fail('pixel_metrics_missing', 'Pixel metrics are required to verify a pixel_diff exception.');
+    return { ok: false, reason: 'pixel_metrics_missing', errors, stats: [] };
+  }
+  const ew = Number(pixel.expectedSize?.width);
+  const eh = Number(pixel.expectedSize?.height);
+  const aw = Number(pixel.actualSize?.width);
+  const ah = Number(pixel.actualSize?.height);
+  const sizeMismatch = pixel.sizeMatch !== true
+    || pixel.resized === true
+    || !Number.isFinite(ew) || !Number.isFinite(eh) || ew <= 0 || eh <= 0
+    || !Number.isFinite(aw) || !Number.isFinite(ah) || ew !== aw || eh !== ah;
+  if (sizeMismatch) {
+    fail('size_mismatch_never_excepted', 'Image size mismatch or resizing is never accepted by a pixel_diff exception.');
+    return { ok: false, reason: 'size_mismatch_never_excepted', errors, stats: [] };
+  }
+  const sectionArea = ew * eh;
+  let totalRegionArea = 0;
+  const regions = [];
+  for (const ex of list) {
+    const r = ex.region;
+    const inBounds = r && r.x >= 0 && r.y >= 0 && r.x + r.width <= ew && r.y + r.height <= eh;
+    if (!inBounds) {
+      fail('region_out_of_bounds', `Approved region ${JSON.stringify(r)} is outside the ${ew}x${eh} section image.`, { region: r });
+    }
+    const area = r ? r.width * r.height : 0;
+    if (Number.isFinite(area) && area > 0) totalRegionArea += area;
+    regions.push({ x: r?.x, y: r?.y, width: r?.width, height: r?.height, area, maxDiffPixels: ex.maxDiffPixels, diffPixels: null });
+  }
+  if (totalRegionArea > sectionArea * 0.5 + 1e-9) {
+    fail('regions_exceed_half_section', `Total approved region area ${totalRegionArea}px² exceeds 50% of section area ${sectionArea}px².`, { totalRegionArea, sectionArea });
+  }
+  const absoluteDiffPixels = Number(pixel.absoluteDiffPixels ?? pixel.diffPixels);
+  const analysis = pixel.regionAnalysis;
+  if (!analysis || typeof analysis !== 'object') {
+    fail('region_analysis_missing', 'Pixel region analysis evidence is missing; cannot verify that differences stay inside the approved region.');
+  } else {
+    if (analysis.sizeMatch !== true) fail('size_mismatch_never_excepted', 'Region analysis reports an image size mismatch.');
+    if (Number.isFinite(Number(analysis.width)) && Number(analysis.width) !== ew) {
+      fail('region_analysis_mismatch', 'Region analysis width does not match the section image.');
+    }
+    if (Number.isFinite(Number(analysis.height)) && Number(analysis.height) !== eh) {
+      fail('region_analysis_mismatch', 'Region analysis height does not match the section image.');
+    }
+    const differing = Number(analysis.differingPixels);
+    if (!Number.isFinite(differing) || !Number.isFinite(absoluteDiffPixels) || differing !== absoluteDiffPixels) {
+      fail('region_analysis_mismatch', `Region analysis differing pixel count (${analysis.differingPixels}) does not match the pixel diff count (${pixel.absoluteDiffPixels ?? pixel.diffPixels}).`);
+    }
+    const outside = Number(analysis.outsideDiffPixels);
+    if (!Number.isFinite(outside) || outside !== 0) {
+      fail('diff_outside_region', `${Number.isFinite(outside) ? outside : 'unknown'} differing pixel(s) lie outside the approved region.`, { outsideDiffPixels: analysis.outsideDiffPixels });
+    }
+    const inside = analysis.insideDiffPixels !== undefined && Number.isFinite(Number(analysis.insideDiffPixels))
+      ? Number(analysis.insideDiffPixels)
+      : (Number.isFinite(differing) && Number.isFinite(outside) ? differing - outside : NaN);
+    if (!Number.isFinite(inside)) {
+      fail('region_analysis_mismatch', 'Region analysis is missing insideDiffPixels.');
+    }
+    if (!Array.isArray(analysis.regions)) {
+      fail('region_analysis_mismatch', 'Region analysis is missing per-region diff counts.');
+    } else {
+      if (analysis.regions.length !== list.length) {
+        fail('region_analysis_mismatch', 'Region analysis does not cover each approved region.');
+      }
+      let sumMax = 0;
+      for (let i = 0; i < list.length; i += 1) {
+        const expectedRegion = regions[i];
+        sumMax += list[i].maxDiffPixels;
+        const found = analysis.regions.find((entry) => entry
+          && Number(entry.x) === expectedRegion.x && Number(entry.y) === expectedRegion.y
+          && Number(entry.width) === expectedRegion.width && Number(entry.height) === expectedRegion.height);
+        if (!found) {
+          fail('region_analysis_mismatch', `Region analysis is missing the approved region ${JSON.stringify(list[i].region)}.`, { index: i });
+          continue;
+        }
+        const count = Number(found.diffPixels);
+        regions[i].diffPixels = count;
+        if (!Number.isFinite(count) || count < 0) {
+          fail('region_analysis_mismatch', 'Region analysis diffPixels must be a non-negative number.', { index: i });
+        } else if (count > list[i].maxDiffPixels) {
+          fail('max_diff_pixels_exceeded', `Region ${JSON.stringify(list[i].region)} has ${count} differing pixel(s), exceeding maxDiffPixels ${list[i].maxDiffPixels}.`, { index: i, diffPixels: count, maxDiffPixels: list[i].maxDiffPixels });
+        }
+      }
+      if (Number.isFinite(inside) && inside > sumMax) {
+        fail('max_diff_pixels_exceeded', `${inside} differing pixel(s) inside approved regions exceed the combined maxDiffPixels ${sumMax}.`, { insideDiffPixels: inside, maxDiffPixels: sumMax });
+      }
+    }
+  }
+  if (errors.length) return { ok: false, reason: errors[0].reason, errors, stats: [] };
+  const totalDiffPixels = absoluteDiffPixels;
+  const stats = regions.map((r, i) => ({
+    region: list[i].region,
+    maxDiffPixels: list[i].maxDiffPixels,
+    diffPixels: r.diffPixels,
+    outsideDiffPixels: 0,
+    totalDiffPixels,
+    regionArea: r.area,
+    sectionArea,
+    regionAreaPercent: Math.round((r.area / sectionArea) * 10000) / 100,
+  }));
+  return { ok: true, reason: null, errors: [], stats, totalRegionArea, sectionArea };
 }
 
 /** Resolve a layout tolerance config value, capped at 2 CSS px. */
@@ -526,13 +720,48 @@ export function computeQaVerdict({
   exceptions = [],
   requiredCompareViewports = [],
 }) {
+  const normalizedExceptions = normalizeExceptions(exceptions);
   const evaluated = viewports.map((vp) => {
     const technicalIssues = vp.technicalIssues || [];
     let technicalStatus = vp.technicalStatus;
     if (technicalIssues.length) technicalStatus = 'FAIL';
     if (!technicalStatus) technicalStatus = technicalIssues.length ? 'FAIL' : 'PASS';
 
-    const split = applyExceptions(vp.fidelityIssues || [], exceptions, vp.name);
+    const split = applyExceptions(vp.fidelityIssues || [], normalizedExceptions, vp.name);
+    let unacceptedIssues = [...split.issues];
+    let acceptedIssues = [...split.accepted];
+    const pixelExceptions = normalizedExceptions.filter((ex) => ex.code === 'pixel_diff' && ex.viewport === vp.name);
+    let pixelExceptionEval = null;
+    if (pixelExceptions.length) {
+      pixelExceptionEval = evaluatePixelExceptions(pixelExceptions, vp.pixel);
+      const acceptedPixelIssues = acceptedIssues.filter((issue) => issue.code === 'pixel_diff');
+      if (!pixelExceptionEval.ok) {
+        if (acceptedPixelIssues.length) {
+          acceptedIssues = acceptedIssues.filter((issue) => issue.code !== 'pixel_diff');
+          unacceptedIssues = [
+            ...unacceptedIssues,
+            ...acceptedPixelIssues.map((issue) => {
+              const { accepted, exception, ...rest } = issue;
+              return {
+                ...rest,
+                exceptionRejected: pixelExceptionEval.reason,
+                exceptionErrors: pixelExceptionEval.errors,
+              };
+            }),
+          ];
+        }
+      } else {
+        acceptedIssues = acceptedIssues.map((issue) => {
+          if (issue.code !== 'pixel_diff') return issue;
+          const exRegion = issue.exception?.region;
+          const stat = pixelExceptionEval.stats.find((entry) => exRegion
+            && entry.region.x === exRegion.x && entry.region.y === exRegion.y
+            && entry.region.width === exRegion.width && entry.region.height === exRegion.height)
+            || pixelExceptionEval.stats[0];
+          return stat ? { ...issue, exception: { ...issue.exception, ...stat } } : issue;
+        });
+      }
+    }
     const blockers = vp.fidelityBlockers || [];
     const pixelMetrics = pixelMetricsOf(vp);
     const strictPixelMatch = isStrictPixelMatch(vp);
@@ -553,15 +782,17 @@ export function computeQaVerdict({
     if (vp.role === 'responsive-only') fidelityStatus = 'RESPONSIVE_ONLY';
     else if (vp.role === 'technical-only') fidelityStatus = 'NOT_VERIFIED';
     else if (vp.role === 'unverified') fidelityStatus = 'NOT_VERIFIED';
-    else if (split.issues.length) fidelityStatus = 'DIFF';
+    else if (unacceptedIssues.length) fidelityStatus = 'DIFF';
     else if (blockers.length) fidelityStatus = 'NOT_VERIFIED';
     else if (pixelMetrics && !pixelMetrics.ok) {
-      // Absolute differing pixels / size mismatch stay DIFF unless either the
-      // user approved a pixel_diff exception or element-based layout
-      // verification proves every difference is a <=2px layout shift with all
-      // non-layout checks intact. Missing/ambiguous measurements, stretch,
-      // overlap, edge and unexplained residues stay NOT VERIFIED.
-      const pixelAccepted = split.accepted.some((issue) => issue.code === 'pixel_diff');
+      // Absolute differing pixels / size mismatch stay DIFF unless the user
+      // approved a strictly region-bounded pixel_diff exception (verified by
+      // evaluatePixelExceptions) or element-based layout verification proves
+      // every difference is a <=2px layout shift with all non-layout checks
+      // intact. Missing/ambiguous measurements, stretch, overlap, edge and
+      // unexplained residues stay NOT VERIFIED.
+      const pixelAccepted = pixelExceptions.length > 0 && pixelExceptionEval?.ok === true;
+      const sizeMismatch = !pixelMetrics.sizeMatch || pixelMetrics.resized === true;
       const analysisStatus = vp.pixel?.layoutAnalysis?.status;
       const reason = layoutEval.reason || vp.pixel?.layoutAnalysis?.reason || '';
       const confirmedLayoutFailure = analysisStatus === 'FAIL'
@@ -581,12 +812,14 @@ export function computeQaVerdict({
         || reason === 'layout_not_verified'
         || reason === 'unmeasured_difference'
         || reason === 'layout_unmeasured_difference';
-      if (pixelAccepted) fidelityStatus = 'PASS_WITH_EXCEPTIONS';
+      if (sizeMismatch) fidelityStatus = 'DIFF';
+      else if (pixelAccepted) fidelityStatus = 'PASS_WITH_EXCEPTIONS';
+      else if (pixelExceptions.length) fidelityStatus = 'DIFF';
       else if (layoutValid) fidelityStatus = 'WITHIN_TOLERANCE';
       else if (confirmedLayoutFailure) fidelityStatus = 'DIFF';
       else if (unverifiedLayout) fidelityStatus = 'NOT_VERIFIED';
       else fidelityStatus = 'DIFF';
-    } else if (split.accepted.length) fidelityStatus = 'PASS_WITH_EXCEPTIONS';
+    } else if (acceptedIssues.length) fidelityStatus = 'PASS_WITH_EXCEPTIONS';
     else if (strictPixelMatch) fidelityStatus = 'MATCH';
     else if (pixelMetrics) fidelityStatus = pixelMetrics.ok ? 'NOT_VERIFIED' : 'DIFF';
     else fidelityStatus = vp.fidelityStatus && !['MATCH', 'PASS_WITH_EXCEPTIONS', 'WITHIN_TOLERANCE'].includes(vp.fidelityStatus)
@@ -596,8 +829,8 @@ export function computeQaVerdict({
       ...vp,
       technicalStatus,
       technicalIssues,
-      fidelityIssues: split.issues,
-      acceptedIssues: split.accepted,
+      fidelityIssues: unacceptedIssues,
+      acceptedIssues,
       fidelityBlockers: blockers,
       fidelityStatus,
       strictPixelMatch,

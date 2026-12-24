@@ -8,6 +8,7 @@ import { sectionCommand } from './commands/section.mjs';
 import { referenceCommand } from './commands/reference.mjs';
 import { qaCommand } from './commands/qa.mjs';
 import { assetsCommand } from './commands/assets.mjs';
+import { scssCommand } from './commands/scss.mjs';
 import { productsCommand } from './commands/products.mjs';
 import { mediaCommand } from './commands/media.mjs';
 import { modulesCommand } from './commands/modules.mjs';
@@ -28,6 +29,7 @@ Commands:
   section apply|rollback                 Dry-run/apply exactly one section; restore a backup
   reference capture|import|analyze       Capture a demo-site baseline or import HTML/images
   assets build|verify                    Run configured asset build and verify compiled CSS
+  scss audit                             Audit SCSS changes against styleGaps and widget schemas
   products list|verify|create            Inspect Product List templates; verify a template
   media prepare|verify|publish           Stage/validate media, verify public URLs, publish to files
   modules list|inspect|apply             Menu / slideshow / blog data helpers
@@ -72,6 +74,8 @@ async function main() {
       return await qaCommand(rest, flags, context);
     case 'assets':
       return await assetsCommand(rest, flags, context);
+    case 'scss':
+      return scssCommand(rest, flags, context);
     case 'products':
       return productsCommand(rest, flags, context);
     case 'media':

@@ -1,9 +1,10 @@
 import path from 'node:path';
-import { loadConfig } from '../lib/config.mjs';
+import { loadConfig, workspacePaths } from '../lib/config.mjs';
 import { fetchRuntime } from './runtime.mjs';
 import { validateBlueprint } from '../lib/validate.mjs';
 import { fetchWidgetSchema } from './widgets.mjs';
-import { ensureDir, flagValue, isFlagOn, readJson, writeJson } from '../lib/util.mjs';
+import { ensureScssBaseline } from '../lib/scss-audit.mjs';
+import { ensureDir, flagValue, isFlagOn, pathExists, readJson, writeJson } from '../lib/util.mjs';
 
 function collectWidgetTypes(section) {
   const types = new Set(['section', 'column']);
@@ -50,6 +51,13 @@ export function validateCommand(positionals, flags, context) {
   const config = loadConfig({ configPath: flagValue(flags, 'config', null), start, required: true });
   const absoluteBlueprint = path.resolve(process.cwd(), blueprintPath);
   const blueprint = readJson(absoluteBlueprint);
+  if (blueprint?.runId && pathExists(workspacePaths(config, blueprint.runId).run)) {
+    try {
+      ensureScssBaseline(config, blueprint.runId);
+    } catch {
+      // Snapshot capture is best-effort here; assets build retries before compiling.
+    }
+  }
   const report = {
     blueprintPath: absoluteBlueprint,
     ...evaluateBlueprint(config, blueprint, {

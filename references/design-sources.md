@@ -36,5 +36,5 @@ Every section QA compares against an immutable baseline stored in the run (`<run
 - Exact scope (Figma node/parent or demo URL/section index), source precedence, sizes/top/height/gaps with neighbours, frame width and neighbor spacing notes.
 - Per-element style table: typography (family/weight/size/line-height/letter-spacing/transform/color), spacing (parent gap vs child padding/margin), container/grid, background/overlay/border/radius/shadow, images/crop/alt, states/interactions.
 - Content inventory: static text/links/alt, dynamic shop data (product/category/brand/blog/menu/search/cart/login), new media needed (with planned staging/upload route).
-- Proposed Section → Column → widget mapping and which target hook(s) fit the existing profile; responsive values chosen (with reasons) when not present in the source; which viewports are compare targets vs responsive-only.
+- Proposed Section → Column → widget mapping and which target hook(s) fit the existing profile; responsive values measured from the source for each viewport, or — only when the source has no measurement for that viewport — proposed values clearly labeled as proposals in `spec.md`; which viewports are compare targets vs responsive-only.
 - Uncertainties, conflicts, and anything the user must decide (product template, new media, missing data).

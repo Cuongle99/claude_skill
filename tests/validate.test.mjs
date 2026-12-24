@@ -361,6 +361,41 @@ test('deepDiff ignores configured keys', () => {
   assert.equal(diff.changes[0].path, 'a');
 });
 
+test('styleGaps require class, target, properties, reason, controlsChecked and linkage to the target element', () => {
+  const valid = clone(fixture);
+  valid.styleGaps = [{
+    class: 'fixture-valid-heading',
+    target: 'fk-valid-01-heading',
+    properties: ['letter-spacing'],
+    reason: 'No typography control for this exact spacing',
+    controlsChecked: ['letter_spacing', { control: 'font_size', reason: 'Cannot express letter spacing' }],
+  }];
+  const ok = run(valid);
+  assert.equal(ok.ok, true, JSON.stringify(ok.errors));
+
+  const cases = [
+    [{ ...valid.styleGaps[0], class: undefined }, 'style_gap_class_missing'],
+    [{ ...valid.styleGaps[0], target: undefined }, 'style_gap_target_missing'],
+    [{ ...valid.styleGaps[0], target: 'not-an-element' }, 'style_gap_target_unknown'],
+    [{ ...valid.styleGaps[0], class: 'not-on-the-target' }, 'style_gap_class_not_on_target'],
+    [{ ...valid.styleGaps[0], properties: [] }, 'style_gap_properties_missing'],
+    [{ ...valid.styleGaps[0], reason: '' }, 'style_gap_reason_missing'],
+    [{ ...valid.styleGaps[0], controlsChecked: undefined }, 'style_gap_controls_checked_missing'],
+    [{ ...valid.styleGaps[0], controlsChecked: [{ control: 'font_size' }] }, 'style_gap_controls_checked_invalid'],
+    [{ ...valid.styleGaps[0], controlsChecked: [{ control: 'font_size', reason: '' }] }, 'style_gap_controls_checked_invalid'],
+  ];
+  for (const [gap, code] of cases) {
+    const bp = clone(fixture);
+    bp.styleGaps = [gap];
+    const result = run(bp);
+    assert.equal(result.ok, false, `expected failure for ${code}`);
+    assert.ok(codes(result).includes(code), `expected ${code}, got ${codes(result)}`);
+  }
+  const notArray = clone(fixture);
+  notArray.styleGaps = { class: 'x' };
+  assert.ok(codes(run(notArray)).includes('style_gaps_not_array'));
+});
+
 test('utility parsing works', () => {
   assert.deepEqual(parseViewport('390x844'), { width: 390, height: 844 });
   assert.equal(slugify('Trang chủ Hero!'), 'trang-chu-hero');

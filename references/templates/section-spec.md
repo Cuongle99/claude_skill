@@ -20,7 +20,7 @@
 
 ## 2. Measurements and style table
 
-Desktop values measured from Figma/baseline. Tablet/mobile: measured from demo when available, otherwise your proposed config. Every row must name the intended Leo control (or "SCSS gap" with reason).
+Desktop/tablet/mobile values must come from measurements of the design source at that exact viewport (Figma frame, demo computed style/baseline); measured values always win over general conventions. Only when the source has **no measurement for that viewport** may you propose a value — write `PROPOSAL` explicitly in the `Source & confidence` column for every proposed value. Every row must name the intended Leo control (or "SCSS gap" with reason).
 
 | Area / element | Desktop | Tablet | Mobile | Source & confidence | Intended control / SCSS gap |
 | --- | --- | --- | --- | --- | --- |

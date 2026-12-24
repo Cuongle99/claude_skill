@@ -590,6 +590,102 @@ function normalizeSection(blueprint, errors) {
   return blueprint.section;
 }
 
+function collectStyleGapNodes(section) {
+  const nodes = new Map();
+  const walk = (node) => {
+    if (!isObject(node)) return;
+    const settings = isObject(node.settings) ? node.settings : {};
+    const rawClasses = node.elType === 'widget' ? settings._css_classes : settings.css_classes;
+    if (node.id !== undefined && node.id !== null) {
+      nodes.set(String(node.id), {
+        elType: node.elType,
+        widgetType: node.widgetType || null,
+        classes: new Set(String(rawClasses || '').split(/\s+/).filter(Boolean)),
+      });
+    }
+    if (Array.isArray(node.elements)) node.elements.forEach(walk);
+  };
+  if (Array.isArray(section)) section.forEach(walk);
+  else walk(section);
+  return nodes;
+}
+
+function validateStyleGaps(blueprint, section, context) {
+  const { errors } = context;
+  if (blueprint.styleGaps === undefined) return;
+  if (!Array.isArray(blueprint.styleGaps)) {
+    addError(errors, 'style_gaps_not_array', 'styleGaps', 'blueprint.styleGaps must be an array.');
+    return;
+  }
+  const nodes = collectStyleGapNodes(section);
+  blueprint.styleGaps.forEach((gap, index) => {
+    const path = `styleGaps[${index}]`;
+    if (!isObject(gap)) {
+      addError(errors, 'style_gap_not_object', path, 'Each styleGap must be an object.');
+      return;
+    }
+    let cls = '';
+    if (typeof gap.class !== 'string' || !gap.class.trim()) {
+      addError(errors, 'style_gap_class_missing', `${path}.class`, 'styleGap.class is required (dot-free class attached to the target element).');
+    } else {
+      cls = gap.class.trim();
+      if (cls.startsWith('.') || /\s/.test(cls) || !/^[A-Za-z][A-Za-z0-9_-]*$/.test(cls)) {
+        addError(errors, 'style_gap_class_invalid', `${path}.class`, `styleGap.class "${gap.class}" must be a single dot-free class name (letters/numbers/hyphens).`);
+      }
+    }
+    if (typeof gap.target !== 'string' || !gap.target.trim()) {
+      addError(errors, 'style_gap_target_missing', `${path}.target`, 'styleGap.target is required: the id of the section, column or widget that carries the class.');
+    } else {
+      const targetId = gap.target.trim();
+      const nodeInfo = nodes.get(targetId);
+      if (!nodeInfo) {
+        addError(errors, 'style_gap_target_unknown', `${path}.target`, `styleGap.target "${targetId}" does not match any section/column/widget id in the section.`);
+      } else if (cls && !nodeInfo.classes.has(cls)) {
+        addError(errors, 'style_gap_class_not_on_target', `${path}.class`, `Class "${cls}" is not set on target "${targetId}" (add it to ${nodeInfo.elType === 'widget' ? '_css_classes' : 'css_classes'} or fix the target).`);
+      }
+    }
+    if (!Array.isArray(gap.properties) || gap.properties.length === 0) {
+      addError(errors, 'style_gap_properties_missing', `${path}.properties`, 'styleGap.properties must be a non-empty array of CSS property names.');
+    } else {
+      gap.properties.forEach((prop, pIndex) => {
+        const value = typeof prop === 'string' ? prop.trim() : '';
+        if (!value) {
+          addError(errors, 'style_gap_properties_invalid', `${path}.properties[${pIndex}]`, 'CSS property names must be non-empty strings.');
+        } else if (!/^(?:--[a-z0-9_-]+|-?[a-z][a-z0-9-]*)$/i.test(value)) {
+          addError(errors, 'style_gap_properties_invalid', `${path}.properties[${pIndex}]`, `Invalid CSS property name "${prop}".`);
+        }
+      });
+    }
+    if (typeof gap.reason !== 'string' || !gap.reason.trim()) {
+      addError(errors, 'style_gap_reason_missing', `${path}.reason`, 'styleGap.reason is required.');
+    }
+    if (!Array.isArray(gap.controlsChecked) || gap.controlsChecked.length === 0) {
+      addError(errors, 'style_gap_controls_checked_missing', `${path}.controlsChecked`, 'styleGap.controlsChecked must list the control keys checked (use { control, reason } when a control exists but cannot apply).');
+    } else {
+      gap.controlsChecked.forEach((entry, cIndex) => {
+        const entryPath = `${path}.controlsChecked[${cIndex}]`;
+        if (typeof entry === 'string') {
+          if (!entry.trim()) addError(errors, 'style_gap_controls_checked_invalid', entryPath, 'Control key must be a non-empty string.');
+          return;
+        }
+        if (!isObject(entry)) {
+          addError(errors, 'style_gap_controls_checked_invalid', entryPath, 'controlsChecked entries must be strings or { control, reason } objects.');
+          return;
+        }
+        const control = typeof entry.control === 'string'
+          ? entry.control.trim()
+          : (typeof entry.key === 'string' ? entry.key.trim() : (typeof entry.controlKey === 'string' ? entry.controlKey.trim() : ''));
+        if (!control) {
+          addError(errors, 'style_gap_controls_checked_invalid', `${entryPath}.control`, 'controlsChecked entry requires a non-empty "control" key.');
+        }
+        if (typeof entry.reason !== 'string' || !entry.reason.trim()) {
+          addError(errors, 'style_gap_controls_checked_invalid', `${entryPath}.reason`, 'controlsChecked entry requires a specific non-empty "reason" why the control cannot produce the property.');
+        }
+      });
+    }
+  });
+}
+
 export function validateBlueprint(blueprint, options) {
   const errors = [];
   const warnings = [];
@@ -705,6 +801,7 @@ export function validateBlueprint(blueprint, options) {
       validateNode(section, 'section', context, state, null, false);
     }
   }
+  validateStyleGaps(blueprint, section, context);
 
   // Blueprint-level decision consistency.
   if (Array.isArray(decisions.approvedTemplateKeys)) {

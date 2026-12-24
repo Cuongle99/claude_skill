@@ -282,7 +282,7 @@ export function diffImages(expectedInput, actualInput, options = {}) {
       verified: false,
       layoutOnly: false,
       identical,
-      sameSize,
+      sameSize: sizeMatch,
       sizeWithinTolerance: sizeMatch,
       sizeDeltaPx: Math.max(Math.abs(expected.width - actual.width), Math.abs(expected.height - actual.height)),
       widthDelta: Math.abs(expected.width - actual.width),
@@ -332,6 +332,87 @@ export function diffImages(expectedInput, actualInput, options = {}) {
     layoutOnly: layoutAnalysis.applicable === true && layoutAnalysis.layoutOnly === true,
     layoutAnalysis,
     diffImage: diffData ? { width, height, data: diffData } : null,
+  };
+}
+
+/**
+ * Count differing pixels inside each approved region and outside all of them.
+ * Used to verify user-approved pixel_diff exceptions: only pixels inside an
+ * approved region may be ignored, and any difference outside every region is
+ * reported in `outsideDiffPixels`.
+ */
+export function analyzeRegionDiff(expectedInput, actualInput, regions = []) {
+  const expected = expectedInput?.data && expectedInput?.width ? expectedInput : decodePng(expectedInput);
+  const actual = actualInput?.data && actualInput?.width ? actualInput : decodePng(actualInput);
+  const width = Math.max(expected.width, actual.width);
+  const height = Math.max(expected.height, actual.height);
+  const sizeMatch = expected.width === actual.width && expected.height === actual.height;
+  const normalizedRegions = (Array.isArray(regions) ? regions : []).map((raw) => {
+    const x = Number(raw?.x);
+    const y = Number(raw?.y);
+    const w = Number(raw?.width ?? raw?.w);
+    const h = Number(raw?.height ?? raw?.h);
+    return { x, y, width: w, height: h };
+  });
+  const regionsOut = normalizedRegions.map((region) => {
+    const valid = [region.x, region.y, region.width, region.height].every(Number.isFinite)
+      && region.width > 0 && region.height > 0;
+    const inBounds = valid
+      && region.x >= 0 && region.y >= 0
+      && region.x + region.width <= expected.width
+      && region.y + region.height <= expected.height
+      && region.x + region.width <= actual.width
+      && region.y + region.height <= actual.height;
+    return {
+      ...region,
+      pixelCount: valid ? region.width * region.height : 0,
+      diffPixels: 0,
+      inBounds,
+    };
+  });
+  let differingPixels = 0;
+  let insideDiffPixels = 0;
+  let outsideDiffPixels = 0;
+  let nonOverlapPixels = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const inExpected = x < expected.width && y < expected.height;
+      const inActual = x < actual.width && y < actual.height;
+      if (!inExpected || !inActual) {
+        nonOverlapPixels += 1;
+        differingPixels += 1;
+        outsideDiffPixels += 1;
+        continue;
+      }
+      const eo = (y * expected.width + x) * 4;
+      const ao = (y * actual.width + x) * 4;
+      if (sameRgba(expected.data, eo, actual.data, ao)) continue;
+      differingPixels += 1;
+      let inAny = false;
+      for (const region of regionsOut) {
+        if (!region.inBounds) continue;
+        if (x >= region.x && x < region.x + region.width && y >= region.y && y < region.y + region.height) {
+          region.diffPixels += 1;
+          inAny = true;
+        }
+      }
+      if (inAny) insideDiffPixels += 1;
+      else outsideDiffPixels += 1;
+    }
+  }
+  return {
+    width,
+    height,
+    expectedSize: { width: expected.width, height: expected.height },
+    actualSize: { width: actual.width, height: actual.height },
+    sizeMatch,
+    resized: false,
+    totalPixels: width * height,
+    differingPixels,
+    insideDiffPixels,
+    outsideDiffPixels,
+    nonOverlapPixels,
+    regions: regionsOut,
   };
 }
 

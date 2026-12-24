@@ -60,15 +60,44 @@ Report fields to read:
 - `fidelity.viewports[].pixel`: `expectedSize`, `actualSize`, `sizeMatch`, `resized: false`, `absoluteDiffPixels` (exact RGBA at threshold 0, includes `nonOverlapPixels`), `toleranceExceededPixels` (diagnostic count above `threshold`), legacy `diffPixels` (= absolute count), `matchPercent` (never 100 when any absolute pixel differs), `identical`, `layoutOnly`, `layoutAnalysis`, `artifacts`.
 - `fidelity.viewports[].layout` / `fidelity.layoutTolerance`: `verified`, `tolerancePx` (max 2 CSS px), `maxDeltaPx`, `onlyLayout`, `pixelLayoutOnly`, `missingMeasurements`, `reason`.
 - `fidelity.attributeTable`: rows `viewport | element | property | expected | actual | deviation | pass | withinTolerance | layout` (+ `accepted`).
-- `fidelity.acceptedExceptions`.
+- `fidelity.acceptedExceptions`: each accepted exception with `viewport`, `code`, `property`/`text`, `exception.region`, `exception.maxDiffPixels`, `exception.diffPixels`, `exception.outsideDiffPixels`, `exception.reason`, `exception.approvedBy`, `exception.userMessage`. Top-level `exceptions` lists the normalized configured exception file. The HTML report prints the configured and accepted exception tables (region, pixel counts, `userMessage`).
 
-**User-approved exceptions:** if the user explicitly approves remaining visible differences (e.g. font/rendering differences), write an exceptions file (only after that approval):
+**User-approved exceptions:** an exception file is allowed **only after the user explicitly approves** the remaining differences in the chat. The agent must first list every remaining difference (viewport, code, property/text, element, region and absolute differing pixel count) and **wait for the user's reply**; only then write `<run-dir>/qa-exceptions.json` and pass `--exceptions "<run-dir>/qa-exceptions.json"`. Never create the file pre-emptively or reuse an older approval. Format:
 
 ```json
-{ "exceptions": [ { "viewport": "desktop", "code": "pixel_diff", "reason": "Font rendering difference approved by the user", "approvedBy": "user" } ] }
+{
+  "exceptions": [
+    {
+      "viewport": "desktop",
+      "code": "pixel_diff",
+      "reason": "Font rendering difference approved by the user",
+      "approvedBy": "user",
+      "userMessage": "<verbatim quote of the user's approval message>",
+      "region": { "x": 120, "y": 340, "width": 240, "height": 48 },
+      "maxDiffPixels": 160
+    },
+    {
+      "viewport": "desktop",
+      "code": "reference_style_mismatch",
+      "property": "color",
+      "text": "Announcement text",
+      "reason": "Approved color nuance on this text",
+      "approvedBy": "user",
+      "userMessage": "<verbatim quote>"
+    }
+  ]
+}
 ```
 
-and pass `--exceptions "<run-dir>/qa-exceptions.json"`. Allowed fidelity codes: `pixel_diff`, `reference_style_mismatch`, `reference_geometry_mismatch`, `reference_background_mismatch`. Exceptions turn fidelity issues into `PASS_WITH_EXCEPTIONS` (exit 0, `match100: false`) — never claim 100%.
+Rules (a malformed file stops QA with a clear error; entries are never silently ignored):
+
+- `code` and `viewport` are required, must name a concrete value, and must **never** be `"*"` or empty.
+- Required on every entry: `reason`, `approvedBy: "user"` (exactly), and `userMessage` = the user's approval message quoted verbatim from the chat.
+- Allowed `code`s: `pixel_diff`, `reference_style_mismatch`, `reference_geometry_mismatch`, `reference_background_mismatch`.
+- `pixel_diff` requires `region: { x, y, width, height }` (in section image pixels, inside the image) and `maxDiffPixels` (non-negative integer). Only differing pixels **inside** the region are ignored. Any differing pixel **outside** every approved region, any region with more than `maxDiffPixels` differing pixels, or total approved region area above **50% of the section image area** is a **FAIL** (the exception is rejected). A missing/unevidenced region analysis is a FAIL.
+- **Image size mismatch (or resizing) is never accepted by an exception** — `pixel_diff` stays FAIL.
+- `reference_*` codes require `property`; `reference_style_mismatch` also requires `text` matching the issue text. A wrong/missing property or text does not match and the issue stays FAIL.
+- Exceptions turn only the matching fidelity issues into `PASS_WITH_EXCEPTIONS` (exit 0, `match100: false`) — never 100%. The report JSON/HTML and the CLI print each accepted exception with viewport, code, property/text, region, differing pixel count vs `maxDiffPixels`, reason, `approvedBy` and `userMessage`; the handoff must repeat them.
 
 ## Review beyond the exit code
 
