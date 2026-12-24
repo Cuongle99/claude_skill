@@ -171,6 +171,15 @@ function leo_section_write($idPost, $idLang, $idShop, $newTree, $backupDir, $met
             'SELECT content FROM `' . $p . 'leoelements_revisions` WHERE id_post = ' . (int) $idPost . ' AND id_lang = ' . (int) $idLang . ' ORDER BY date_add DESC, id_leoelements_revisions DESC'
         );
         if ($lastRevision !== $oldContent) {
+            // Older installations may not have the optional AI snapshot column yet.
+            if (isset(LeoElementsRevisions::$definition['fields']['ai_snapshot'])) {
+                $aiSnapshotColumn = $db->executeS(
+                    'SHOW COLUMNS FROM `' . $p . 'leoelements_revisions` LIKE \'ai_snapshot\''
+                );
+                if (!$aiSnapshotColumn) {
+                    unset(LeoElementsRevisions::$definition['fields']['ai_snapshot']);
+                }
+            }
             $revision = new LeoElementsRevisions();
             $revision->id_post = (int) $idPost;
             $revision->id_lang = (int) $idLang;
