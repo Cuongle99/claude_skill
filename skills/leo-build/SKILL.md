@@ -8,7 +8,7 @@ argument-hint: "<run-id> [--blueprint <path>]"
 
 > **Plugin root (`$CLAUDE_PLUGIN_ROOT`)**: every `${CLAUDE_PLUGIN_ROOT}` path and command in this skill means this plugin's root folder — the folder that contains `scripts/leo.mjs`, `references/` and `skills/`. Claude Code sets that variable automatically. In Codex, Antigravity or another agent, set it once before running commands here: `CLAUDE_PLUGIN_ROOT="$(cd "$(dirname "<absolute path to this SKILL.md>")/../.." && pwd)"` (skills live at `<root>/skills/<name>/SKILL.md`; PowerShell: `$env:CLAUDE_PLUGIN_ROOT = (Resolve-Path "<absolute path to this SKILL.md>/../..").Path`).
 
-Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` (if not already read in this session) and `${CLAUDE_PLUGIN_ROOT}/references/workflow-state.md` first.
+Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` and `${CLAUDE_PLUGIN_ROOT}/references/workflow-state.md` only if their content is not already in your context (re-read only after `/compact` or a summary reset).
 
 Commands used in this skill:
 
@@ -17,7 +17,7 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" setup doctor
 node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" state show
 node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" runtime snapshot --run <run-id>
 node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" runtime verify --run <run-id>
-node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" reference analyze --reference "<run>/reference/reference.json" --viewport <name> --section <index>
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" reference analyze --reference "<run>/reference/reference.json" --viewport <name> --section <index> --json
 node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" products verify --key <plist_key>
 node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media verify --url <public-url>
 node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" modules inspect
@@ -42,7 +42,7 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" state set --run <run-id> --slug <slug
    - There is no validation bypass: `section apply` always validates before dry-run/apply and rejects `--no-validate`. If validation fails, fix the blueprint (or use `--allow-placeholder-links` only for user-approved `#`/`#!` links); never try to skip the validator.
 3. **Re-open the exact design source immediately before editing** (Gate 4):
    - Figma: open the exact node in the user's open tab; compare key measurements/states with `spec.md`/blueprint.
-   - Demo site: reopen the immutable baseline (`reference.json`, screenshots, `reference analyze --section ...`) at the current viewport; do not silently switch to a newer live capture.
+   - Demo site: reopen the immutable baseline at the current viewport (`reference analyze --reference ... --viewport <name> --section <index>` — only the target section; do not dump `reference.json` whole; screenshots); do not silently switch to a newer live capture.
    - If values changed vs the spec, update spec + blueprint and re-validate before applying; for major changes, check with the user.
 4. **Blocking decisions are resolved** (validator enforces most):
    - Product widgets: approved template key(s) are in the blueprint; `products verify --key ...` valid; user actually chose them.
@@ -80,4 +80,4 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" state set --run <run-id> --slug <slug
 
 ## Result to return
 
-Include: target (profile/hook/content/lang/shop), mode, section id, before/after counts & changed indexes, hashes, backup path, revision id, verification facts (other languages unchanged), asset-build result if any, files touched (all inside the selected theme directory, plus workspace artifacts; `.tpl` override path + reason if any), state now `built`. Confirm what was verified vs not (no QA yet). The orchestrator will run QA and write the final handoff.
+Include: target (profile/hook/content/lang/shop), mode, section id, before/after counts & changed indexes, hashes, backup path, revision id, verification facts (other languages unchanged), asset-build result if any, files touched (all inside the selected theme directory, plus workspace artifacts; `.tpl` override path + reason if any), state now `built`. Confirm what was verified vs not (no QA yet). The orchestrator will run QA and write the final handoff to `<run-dir>/handoff.md`.

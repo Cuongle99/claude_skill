@@ -1,10 +1,12 @@
 # Handoff report template
 
+> Lưu bản đã điền vào `<run-dir>/handoff.md` **và** gửi cho người dùng. Đây là điểm nối tiếp cho phiên làm việc mới cùng với `state show` — báo cáo phải đủ để phiên mới hiểu đã làm gì, trạng thái hiện tại và bước tiếp theo.
+
 ## Section đã làm
 
 - **Nguồn thiết kế:** `<Figma node/name | demo URL + baseline path/section index | imported>`; phạm vi `<section>`.
 - **Đích:** profile `<name/id>` → hook `<hook>` → content `<key/id>`, ngôn ngữ mặc định `#<id_lang>`, shop `#<id_shop>`.
-- **Run:** `<run-id>`; trạng thái `awaiting_user`.
+- **Run:** `<run-id>`; trạng thái `awaiting_user`; handoff lưu tại `<run-dir>/handoff.md`.
 
 ## Cấu trúc đã dựng
 
@@ -33,3 +35,6 @@
 ## Dừng chờ duyệt
 
 Đã hoàn tất section này và đang dừng để người dùng kiểm tra. Không mở section tiếp theo cho đến khi có xác nhận rõ ràng.
+
+- Nếu người dùng duyệt: phiên mới chạy `state approve --note "<lời người dùng>"` rồi nhận design source section kế tiếp.
+- Nếu người dùng yêu cầu sửa: phiên mới dùng `state show` + báo cáo này để mở lại run `<run-id>` và quay về luồng sửa + QA của section hiện tại.

@@ -78,7 +78,7 @@ The toolkit scripts are plain Node/PHP files and can be run directly without loa
 3. Start converting with the main skill (`leo-convert`), giving a Figma node link or demo URL:
    > "Dựng section này từ Figma/demo: <URL>" — or invoke `/leo-ui-kit:leo-convert`.
 
-The orchestrator runs: **setup/preflight → design-spec → blueprint → build → QA → handoff/stop**. One section per turn; the next section starts only after explicit user approval.
+The orchestrator runs: **setup/preflight → design-spec → blueprint → build → QA → handoff/stop**. One section per session, run in a fresh session each time; continuity is persisted through `state show` and the run's `<run-dir>/handoff.md`. The next section starts only after explicit user approval.
 
 ## Skills
 
@@ -102,7 +102,7 @@ Each skill is intentionally short and embeds the exact commands it uses; full ru
 ## Core safety rules
 
 - Existing profile only — never create/switch profiles; default language (`id_lang`) only — never write other languages.
-- One section per build turn; other sections and order untouched; explicit user approval before the next section.
+- One section per session (fresh session per section, continued from `state show` + `<run-dir>/handoff.md`); other sections and order untouched; explicit user approval before the next section.
 - Re-open the exact design source (Figma node or immutable demo baseline) immediately before editing.
 - Live Edit controls first; SCSS only for verified gaps under a dedicated class, written into the SCSS file of the profile being built (`themes/<theme>/_dev/css/modules/leoelements/views/css/profiles/<profileKey>.scss` → `assets/css/.../profiles/<profileKey>.css`), built via the configured pipeline. The shared `front.scss`/`front.css` (`--global`) is only for cross-profile styles with user agreement.
 - All shop file edits stay inside the selected theme directory (`themes/<theme>/`, `config.paths.themeDir`); never edit module/core/other-theme files or built CSS by hand — plugin artifacts stay in the workspace.
@@ -146,6 +146,7 @@ agy plugin validate .
 - `tests/integration.test.mjs` runs read-only CLI checks against a configured PrestaShop repo when explicitly enabled (`LEO_INTEGRATION=1`); it reads `.leo-ui-kit.json` from the project it is run against.
 - Live write tests require a **user-designated test content/profile**; never test `section apply --apply` against production content without permission. `section apply` defaults to dry-run, always validates before writing (there is no validation bypass flag), and verifies language scope/read-back.
 - QA reports separate technical checks from design fidelity: missing baseline, wrong viewport size or missing section is `NOT_VERIFIED` (exit 3) and cannot become `awaiting_user`; `MATCH 100%` is reported only when every compare viewport has zero differing pixels and technical QA passes. `PASS_WITH_EXCEPTIONS` requires user-approved exceptions and is never 100%.
+- Token usage benchmark: [`benchmarks/token-usage/README.md`](benchmarks/token-usage/README.md) holds the baseline measured from real section-run transcripts (tokens per stage, files read, largest outputs, static instruction budget) and the tooling (`analyze.mjs`, `stage-budget.mjs`) to measure a new run.
 
 ## Limits / out of scope
 

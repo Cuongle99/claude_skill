@@ -1,6 +1,6 @@
 ---
 name: leo-setup
-description: Detect and configure the leo-ui-kit project adapter for a PrestaShop shop using Leo Elements, or run doctor checks. Use on first use in a project, after changing machines/shops, when .leo-ui-kit.json is missing or invalid, or when setup doctor reports missing PHP/browser/theme/docs/asset paths.
+description: Detect and configure the leo-ui-kit project adapter for a PrestaShop shop using Leo Elements, or run doctor checks. Use on first use in a project, after changing machines/shops, when .leo-ui-kit.json is missing or invalid, or when setup doctor reports missing PHP/browser/theme/docs/asset paths. First run setup detect, show detected facts and ask the user to confirm before setup init (never credentials/tokens in config); run setup doctor and confirm the existing profile/hook/default language before any layout write.
 argument-hint: "[detect | init | doctor]"
 ---
 
@@ -8,7 +8,7 @@ argument-hint: "[detect | init | doctor]"
 
 > **Plugin root (`$CLAUDE_PLUGIN_ROOT`)**: every `${CLAUDE_PLUGIN_ROOT}` path and command in this skill means this plugin's root folder — the folder that contains `scripts/leo.mjs`, `references/` and `skills/`. Claude Code sets that variable automatically. In Codex, Antigravity or another agent, set it once before running commands here: `CLAUDE_PLUGIN_ROOT="$(cd "$(dirname "<absolute path to this SKILL.md>")/../.." && pwd)"` (skills live at `<root>/skills/<name>/SKILL.md`; PowerShell: `$env:CLAUDE_PLUGIN_ROOT = (Resolve-Path "<absolute path to this SKILL.md>/../..").Path`).
 
-Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` (if not already read in this session) first. Setup writes only the project config file `.leo-ui-kit.json`; it never modifies the shop database, theme, modules or profiles.
+Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` first — only if its content is not already in your context (re-read only after `/compact` or a summary reset). Setup writes only the project config file `.leo-ui-kit.json`; it never modifies the shop database, theme, modules or profiles.
 
 Commands used in this skill:
 

@@ -2,6 +2,8 @@
 
 Detailed statuses, baseline/viewport roles, interaction checks, report fields, tolerance/noise rules and outcomes for **leo-qa**. The QA flow, commands and stop gate live in `skills/leo-qa/SKILL.md`.
 
+Read this file only when `qa run` exits with a non-zero code (FAIL / NOT_VERIFIED / tool error) or when you need to write a checks file (`--checks`) or an exceptions file (`--exceptions`). On a clean exit (0), `skills/leo-qa/SKILL.md` already carries the rules needed to review and hand off.
+
 ## Statuses (two separate results)
 
 - **Technical QA** — section found, broken images, bad links, horizontal overflow, console/HTTP diagnostics, interaction checks.
@@ -71,7 +73,7 @@ and pass `--exceptions "<run-dir>/qa-exceptions.json"`. Allowed fidelity codes: 
 ## Review beyond the exit code
 
 - **View the images** with the Read tool at every viewport: `compare/<vp>-reference.png`, `compare/<vp>-live.png`, `compare/<vp>-diff.png` (red = differing pixel, orange = area present in only one image / size mismatch), plus full/section screenshots. Compare visually with the Figma node (same width) or baseline screenshot — pixel diff does not judge visual hierarchy or intent.
-- Read `qa-report.json`: technical issues, fidelity issues, blockers, pixel counts, attribute table (expected – actual – deviation), accepted exceptions, diagnostics (console/HTTP failures), interaction results. Treat warnings sensibly:
+- Query `qa-report.json` for the fields you need (technical issues, fidelity issues, blockers, pixel counts, attribute table, accepted exceptions, diagnostics, interaction results) — never dump the whole file (5–95 KB). Treat warnings sensibly:
   - **Slick carousel checks & false positives:** `horizontal_overflow_element: <div class="slick-track">` is expected when `.slick-list` has `overflow: hidden` and the page itself has no horizontal scrollbar. Always **reload cleanly at each viewport** when measuring Slick carousels (dynamic resizes like `768 -> 390` leave stale slide widths and cause false arrow-overlap screenshots). Dynamic/animated content must be in its finalized state when compared.
   - **Known Header / Demo QA noise:** `bad_link: javascript:void(0);` on currency/language triggers, `bad_link` (`javascript:void(0)` / `#`) on `leofeature` product-card wishlist/compare/quickview icons (`3` per visible/loaded card per viewport when `infinite: "no"`), hidden demo nodes (`SHOP OUR PRODUCTS`, `Compare 0`), font-family string normalization (`mona sans` vs `mona-sans`), and `reference_text_missing` from demo popup/cookie/toast overlays.
   - **Live Edit styles missing entirely:** check `leoelements_meta` (`WHERE id = <contentId> AND name = '_elementor_css_id_lang_<id_lang>'`) for a stale empty CSS row, and verify every side of `dimensions` controls (`padding`, `_padding`, `margin`, `_margin`, `_border_width`) is `"0"` rather than `""`.

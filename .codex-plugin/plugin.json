@@ -10,7 +10,7 @@
   "interface": {
     "displayName": "Leo UI Kit",
     "shortDescription": "Convert Figma/demo sections into verified PrestaShop Leo Elements sections.",
-    "longDescription": "Gated one-section-per-turn workflow for PrestaShop Leo Elements: project setup and doctor checks, read-only runtime preflight, design spec and reference capture, validated blueprints from live widget schemas, safe single-section apply with backup/revision verification, profile-scoped SCSS fallback, real-browser QA, product template, media and module-data helpers.",
+    "longDescription": "Gated one-section-per-session workflow (fresh session per section) for PrestaShop Leo Elements: project setup and doctor checks, read-only runtime preflight, design spec and reference capture, validated blueprints from live widget schemas, safe single-section apply with backup/revision verification, profile-scoped SCSS fallback, real-browser QA, product template, media and module-data helpers.",
     "developerName": "Cuongle99",
     "category": "Developer Tools",
     "capabilities": ["Read", "Write"],

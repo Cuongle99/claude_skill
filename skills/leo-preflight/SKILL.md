@@ -8,7 +8,7 @@ argument-hint: "[snapshot --profile <id> --run <run-id> | verify --run <run-id> 
 
 > **Plugin root (`$CLAUDE_PLUGIN_ROOT`)**: every `${CLAUDE_PLUGIN_ROOT}` path and command in this skill means this plugin's root folder — the folder that contains `scripts/leo.mjs`, `references/` and `skills/`. Claude Code sets that variable automatically. In Codex, Antigravity or another agent, set it once before running commands here: `CLAUDE_PLUGIN_ROOT="$(cd "$(dirname "<absolute path to this SKILL.md>")/../.." && pwd)"` (skills live at `<root>/skills/<name>/SKILL.md`; PowerShell: `$env:CLAUDE_PLUGIN_ROOT = (Resolve-Path "<absolute path to this SKILL.md>/../..").Path`).
 
-Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` (if not already read in this session) and `${CLAUDE_PLUGIN_ROOT}/references/workflow-state.md`.
+Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` and `${CLAUDE_PLUGIN_ROOT}/references/workflow-state.md` only if their content is not already in your context (re-read only after `/compact` or a summary reset).
 
 Commands used in this skill:
 
@@ -30,7 +30,15 @@ This skill **never** writes layouts, profiles, config or module data. If a fix i
    node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" runtime snapshot --run <run-id>
    ```
    or `--out <file>` when no run exists yet, or `--profile <id>` when the user designated a non-active profile (preview profile). Use the real profile id the user named; do not activate it.
-3. Read the output/JSON (`runs/<run-id>/runtime.json`). Report:
+3. Start from the **summary printed by the command**; do **not** `Read` the whole `runs/<run-id>/runtime.json` (35–74 KB). Query only what the summary lacks, e.g.:
+   ```bash
+   # profiles (flags, hooks, warnings) + contents summary + editable=false widgets + modules + template usage
+   node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log(JSON.stringify({profiles:r.profiles.map(p=>({id:p.id,name:p.name,profileKey:p.profileKey,active:p.active,activeTablet:p.activeTablet,activeMobile:p.activeMobile,hooks:Object.fromEntries(Object.entries(p.hooks||{}).map(([h,m])=>[h,{contentId:m.contentId,contentKey:m.contentKey,existsInShop:m.existsInShop}])),warnings:p.warnings})),contents:r.contents.map(c=>({id:c.id,hook:c.hook,contentKey:c.contentKey,active:c.active,shopActive:c.shopActive,hasTargetLanguageContent:c.hasTargetLanguageContent,jsonValid:c.jsonValid,sectionCount:c.sectionCount,contentHash:c.contentHash})),widgetsError:r.widgets.error,widgetsNotEditable:r.widgets.types.filter(t=>t.editable===false).map(t=>t.name),modules:r.modules,templates:r.productListTemplates.map(t=>({plistKey:t.plistKey,name:t.name,shopActive:t.shopActive,themeTplExists:t.themeTemplate?.exists,used:(t.usage||[]).length}))},null,1))' "<run-dir>/runtime.json"
+
+   # target content: ordered sections + language rows/hashes
+   node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const c=r.contents.find(x=>x.id===Number(process.argv[2])); console.log(JSON.stringify({id:c.id,hook:c.hook,contentKey:c.contentKey,contentHash:c.contentHash,sections:c.sections,languageRows:c.languageRows},null,1))' "<run-dir>/runtime.json" <contentId>
+   ```
+   Report from the summary + extracted fields:
    - **shop/theme/version/baseUrl**, **default language id** and whether the selected language is default;
    - **profiles** with desktop/tablet/mobile active flags; the profile you will target (existing only); its **hook → contentKey → contentId** mapping; warnings about mismatched position/profile params;
    - for the target content: valid JSON, section count, ordered section ids/classes/titles/widget types/column sizes, content hash, and language rows/hashes (verify other languages exist/unchanged); note if a fresh starter hook row is empty (`""`, 0 chars, `INVALID JSON`) so **leo-build** initializes it to `"[]"` via `LeoElementsContentsModel` before validating/appending;

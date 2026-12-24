@@ -139,6 +139,7 @@ export function workspacePaths(config, runId = null) {
     spec: path.join(run, 'spec.md'),
     runtime: path.join(run, 'runtime.json'),
     blueprint: path.join(run, 'blueprint.json'),
+    handoff: path.join(run, 'handoff.md'),
     qa: path.join(run, 'qa'),
     backups: path.join(run, 'backups'),
   };
@@ -171,6 +172,7 @@ export function createRun(config, slug, runId = null) {
       spec: wp.spec,
       runtime: wp.runtime,
       blueprint: wp.blueprint,
+      handoff: wp.handoff,
       qa: wp.qa,
       backups: wp.backups,
     },

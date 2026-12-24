@@ -69,6 +69,11 @@ export function stateCommand(positionals, flags, context) {
       else {
         console.log(`Active section: ${state.activeSection.slug} [${state.activeSection.status}] run=${state.activeSection.runId || '(none)'} hook=${state.activeSection.hook || '(unset)'}`);
         if (state.activeSection.note) console.log(`Note: ${state.activeSection.note}`);
+        if (state.activeSection.runId) {
+          const handoffFile = workspacePaths(config, state.activeSection.runId).handoff;
+          const handoffState = fs.existsSync(handoffFile) ? 'exists' : 'not written yet';
+          console.log(`Handoff: ${handoffFile} (${handoffState})`);
+        }
       }
       console.log(`Approved/closed sections: ${(state.history || []).length}`);
     }
