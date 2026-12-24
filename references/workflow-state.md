@@ -15,7 +15,7 @@ States:
 5. **awaiting_user** — verified QA PASS, PASS_WITHIN_TOLERANCE (ĐẠT TRONG DUNG SAI, layout-only <=2px, never MATCH 100%) or PASS_WITH_EXCEPTIONS (user-approved exceptions documented); report technical/fidelity/match100/withinTolerance, deviations, responsive decisions and evidence; **STOP**. `state set --status awaiting_user` requires a verified QA report in the run (or `--qa-report <path>`) and rejects NOT_VERIFIED/technical-only/FAIL reports.
 6. **approved** — only after the user explicitly says to proceed/next. Run `state approve --note "<what the user said>"`; this closes the active section and unlocks the next design source.
 
-Commands block accidental section switching: while an active section is `built`, `qa_failed` or `awaiting_user`, `state set` with a different run/slug fails unless `--allow-new` is passed. Only pass `--allow-new` when the user explicitly told you to switch/abandon the current section; record why in `--note`. `state clear --reason "<why>"` abandons an active section with a recorded reason.
+Commands block accidental section switching: while an active section is `spec_ready`, `blueprint_ready`, `built`, `qa_failed` or `awaiting_user`, `state set` with a different run/slug fails unless `--allow-new` is passed. Only pass `--allow-new` when the user explicitly told you to switch/abandon the current section; record why in `--note`. `state clear --reason "<why>"` abandons an active section with a recorded reason.
 
 ## Phase gates (do not skip)
 

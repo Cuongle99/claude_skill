@@ -17,6 +17,35 @@ function writeReport(dir, runId, report) {
   fs.writeFileSync(path.join(qaDir, 'qa-report.json'), JSON.stringify(report, null, 2));
 }
 
+test('spec_ready and blueprint_ready active sections are locked against accidental section switching', () => {
+  for (const status of ['spec_ready', 'blueprint_ready']) {
+    const dir = makeProject();
+    try {
+      const context = { startDir: dir, json: true };
+      const section = { run: 'run-1', slug: 'section-one', hook: 'displayHome', 'source-type': 'demo' };
+
+      // Reach the target status through the normal same-section flow (no --allow-new needed).
+      assert.equal(stateCommand(['set'], { ...section, status: 'spec_ready' }, context), 0);
+      if (status === 'blueprint_ready') {
+        assert.equal(stateCommand(['set'], { ...section, status: 'blueprint_ready' }, context), 0);
+      }
+      const state = JSON.parse(fs.readFileSync(path.join(dir, 'tmp', 'leo-ui-kit', 'state.json'), 'utf8'));
+      assert.equal(state.activeSection.status, status);
+
+      // Starting a different run/slug is rejected unless --allow-new is explicit.
+      assert.throws(
+        () => stateCommand(['set'], { ...section, run: 'run-2', slug: 'section-two', status: 'spec_ready' }, context),
+        new RegExp(`Active section "section-one" is ${status}.*--allow-new`, 'i'),
+      );
+
+      // Explicit --allow-new still allows switching away.
+      assert.equal(stateCommand(['set'], { ...section, run: 'run-2', slug: 'section-two', status: 'spec_ready', 'allow-new': true }, context), 0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
 test('awaiting_user is rejected unless the run has a verified PASS / PASS_WITH_EXCEPTIONS QA report', () => {
   const dir = makeProject();
   try {

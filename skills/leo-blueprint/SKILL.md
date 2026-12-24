@@ -25,7 +25,7 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" widgets schema --all --out "<run-dir>
 node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" products list
 node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media verify --url <public-url>
 node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" validate --blueprint "<run-dir>/blueprint.json" --out "<run-dir>/validation.json"
-node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" state set --run <run-id> --slug <slug> --hook <hook> --status blueprint_ready --allow-new
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" state set --run <run-id> --slug <slug> --hook <hook> --status blueprint_ready
 ```
 
 This skill writes `blueprint.json` (and validation reports) only. It does not write layout, media uploads, templates or module data.
@@ -71,7 +71,7 @@ If the intended hook has more than one candidate or the profile choice is ambigu
    node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" validate --blueprint "<run-dir>/blueprint.json" --out "<run-dir>/validation.json"
    ```
    Fix every error (unknown control/key, invalid option, wrong class key, media URL, product template/category/source, module randkey, missing target id, stale hash, multiple sections, HTML inline style, etc.). Do not use `--runtime` cached files in normal flow; fresh runtime is the point.
-3. Update state: `state set --run <run-id> --slug <slug> --hook <hook> --status blueprint_ready --allow-new` (only for the first set of this section).
+3. Update state: `state set --run <run-id> --slug <slug> --hook <hook> --status blueprint_ready` (only for the first set of this section).
 4. Present to the user (Vietnamese, concise):
    - Section → Column → widget table with key control choices and responsive values;
    - data bindings (product template key chosen, module randkeys, public media URLs);

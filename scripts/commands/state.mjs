@@ -85,7 +85,7 @@ export function stateCommand(positionals, flags, context) {
     if (!slug) throw new Error('state set requires --slug <section-slug> for a new active section.');
     const current = state.activeSection;
     if (current && (current.runId !== runId || current.slug !== slug)) {
-      const locked = ['built', 'qa_failed', 'awaiting_user'].includes(current.status);
+      const locked = ['spec_ready', 'blueprint_ready', 'built', 'qa_failed', 'awaiting_user'].includes(current.status);
       if (locked && !isFlagOn(flags, 'allow-new')) {
         throw new Error(`Active section "${current.slug}" is ${current.status} and was not explicitly approved. Finish it, get explicit approval (state approve), or ask the user whether to switch sections before passing --allow-new.`);
       }
