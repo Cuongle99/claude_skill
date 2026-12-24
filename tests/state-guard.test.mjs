@@ -48,6 +48,12 @@ test('awaiting_user is rejected unless the run has a verified PASS / PASS_WITH_E
     writeReport(dir, 'run-2', { schemaVersion: 2, mode: 'full', verified: true, match100: false, summary: { status: 'PASS_WITH_EXCEPTIONS', technical: 'PASS', fidelity: 'PASS_WITH_EXCEPTIONS' } });
     const code2 = stateCommand(['set'], { ...args, run: 'run-2', 'allow-new': true, status: 'awaiting_user', slug: 'demo-section-2' }, context);
     assert.equal(code2, 0);
+
+    // Verified layout tolerance (PASS_WITHIN_TOLERANCE) is allowed but never MATCH 100%.
+    fs.rmSync(path.join(dir, 'tmp'), { recursive: true, force: true });
+    writeReport(dir, 'run-3', { schemaVersion: 2, mode: 'full', verified: true, match100: false, withinTolerance: true, summary: { status: 'PASS_WITHIN_TOLERANCE', technical: 'PASS', fidelity: 'WITHIN_TOLERANCE' } });
+    const code3 = stateCommand(['set'], { ...args, run: 'run-3', 'allow-new': true, status: 'awaiting_user', slug: 'demo-section-3' }, context);
+    assert.equal(code3, 0);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

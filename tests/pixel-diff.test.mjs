@@ -131,3 +131,94 @@ test('pixel threshold is diagnostic only and never hides absolute differences', 
   assert.equal(hidden.toleranceExceededPixels, 0);
   assert.equal(hidden.identical, false);
 });
+
+function rectImage(width, height, rect, color = [255, 0, 0, 255], background = [255, 255, 255, 255]) {
+  const data = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const inside = rect && x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h;
+      const c = inside ? color : background;
+      const o = (y * width + x) * 4;
+      data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = c[3];
+    }
+  }
+  return { width, height, data };
+}
+
+test('layout-only verification accepts 1px and 2px pure layout shifts without resizing or threshold', () => {
+  const base = rectImage(20, 16, { x: 5, y: 5, w: 6, h: 4 });
+  for (const shift of [1, 2]) {
+    const moved = rectImage(20, 16, { x: 5 + shift, y: 5, w: 6, h: 4 });
+    for (const threshold of [0, 999]) {
+      const diff = diffImages(base, moved, { threshold });
+      assert.equal(diff.identical, false);
+      assert.equal(diff.sizeMatch, true);
+      assert.equal(diff.resized, false);
+      assert.ok(diff.absoluteDiffPixels > 0);
+      assert.equal(diff.layoutOnly, true);
+      assert.equal(diff.layoutAnalysis.applicable, true);
+      assert.equal(diff.layoutAnalysis.verified, true);
+      assert.equal(diff.layoutAnalysis.layoutOnly, true);
+      assert.equal(diff.layoutAnalysis.reason, 'layout_shift_only');
+      assert.equal(diff.layoutAnalysis.maxShiftPx, 2);
+    }
+  }
+});
+
+test('layout-only verification rejects shifts above 2px, color changes, and large size changes', () => {
+  const base = rectImage(20, 16, { x: 5, y: 5, w: 6, h: 4 });
+
+  const shift3 = rectImage(20, 16, { x: 8, y: 5, w: 6, h: 4 });
+  const diff3 = diffImages(base, shift3);
+  assert.equal(diff3.layoutOnly, false);
+  assert.equal(diff3.layoutAnalysis.verified, false);
+  assert.equal(diff3.layoutAnalysis.reason, 'unexplained_difference');
+  assert.ok(diff3.layoutAnalysis.firstUnexplained);
+
+  // 1px shift plus changed shape color must not be accepted as layout-only.
+  const shiftedRecolored = rectImage(20, 16, { x: 6, y: 5, w: 6, h: 4 }, [0, 0, 255, 255]);
+  const diffColor = diffImages(base, shiftedRecolored);
+  assert.equal(diffColor.layoutOnly, false);
+  assert.equal(diffColor.layoutAnalysis.layoutOnly, false);
+  assert.equal(diffColor.layoutAnalysis.reason, 'unexplained_difference');
+
+  const sizeWithin = rectImage(21, 16, { x: 5, y: 5, w: 6, h: 4 });
+  const diffSizeWithin = diffImages(base, sizeWithin);
+  assert.equal(diffSizeWithin.sizeMatch, false);
+  assert.equal(diffSizeWithin.identical, false);
+  assert.equal(diffSizeWithin.layoutOnly, true);
+  assert.equal(diffSizeWithin.layoutAnalysis.sizeWithinTolerance, true);
+
+  const sizeBeyond = rectImage(23, 16, { x: 5, y: 5, w: 6, h: 4 });
+  const diffSizeBeyond = diffImages(base, sizeBeyond);
+  assert.equal(diffSizeBeyond.layoutOnly, false);
+  assert.equal(diffSizeBeyond.layoutAnalysis.reason, 'size_mismatch_exceeds_tolerance');
+
+  // Content/shape change: a small 2x2 dot changed into a plus shape (same colors).
+  const maskImage = (isDark) => {
+    const data = Buffer.alloc(20 * 20 * 4);
+    for (let y = 0; y < 20; y += 1) {
+      for (let x = 0; x < 20; x += 1) {
+        const c = isDark(x, y) ? [0, 0, 0, 255] : [255, 255, 255, 255];
+        const o = (y * 20 + x) * 4;
+        data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = c[3];
+      }
+    }
+    return { width: 20, height: 20, data };
+  };
+  const dot = maskImage((x, y) => x >= 9 && x < 11 && y >= 9 && y < 11);
+  const plus = maskImage((x, y) => (x >= 8 && x < 12 && y >= 9 && y < 11) || (x >= 9 && x < 11 && y >= 8 && y < 12));
+  const diffContent = diffImages(dot, plus);
+  assert.equal(diffContent.layoutOnly, false);
+  assert.equal(diffContent.layoutAnalysis.reason, 'inconsistent_layout_shift');
+});
+
+test('identical images are not classified as a layout-tolerance exception', () => {
+  const base = rectImage(20, 16, { x: 5, y: 5, w: 6, h: 4 });
+  const diff = diffImages(base, rectImage(20, 16, { x: 5, y: 5, w: 6, h: 4 }));
+  assert.equal(diff.identical, true);
+  assert.equal(diff.absoluteDiffPixels, 0);
+  assert.equal(diff.layoutOnly, false);
+  assert.equal(diff.layoutAnalysis.applicable, false);
+  assert.equal(diff.layoutAnalysis.reason, 'identical');
+});

@@ -1,5 +1,12 @@
+import { LAYOUT_TOLERANCE_CAP_PX } from './pixel-diff.mjs';
+
+export { LAYOUT_TOLERANCE_CAP_PX };
+
 export const QA_STATUS = {
   PASS: 'PASS',
+  PASS_WITHIN_TOLERANCE: 'PASS_WITHIN_TOLERANCE',
+  PASS_WITH_TOLERANCE: 'PASS_WITHIN_TOLERANCE',
+  PASS_TOLERANCE: 'PASS_WITHIN_TOLERANCE',
   PASS_WITH_EXCEPTIONS: 'PASS_WITH_EXCEPTIONS',
   FAIL: 'FAIL',
   NOT_VERIFIED: 'NOT_VERIFIED',
@@ -7,6 +14,9 @@ export const QA_STATUS = {
 
 export const QA_STATUS_LABEL = {
   PASS: 'ĐẠT (MATCH 100%)',
+  PASS_WITHIN_TOLERANCE: 'ĐẠT TRONG DUNG SAI',
+  PASS_WITH_TOLERANCE: 'ĐẠT TRONG DUNG SAI',
+  PASS_TOLERANCE: 'ĐẠT TRONG DUNG SAI',
   PASS_WITH_EXCEPTIONS: 'ĐẠT CÓ NGOẠI LỆ',
   FAIL: 'KHÔNG ĐẠT',
   NOT_VERIFIED: 'CHƯA XÁC MINH',
@@ -14,6 +24,9 @@ export const QA_STATUS_LABEL = {
 
 export const QA_EXIT_CODES = {
   PASS: 0,
+  PASS_WITHIN_TOLERANCE: 0,
+  PASS_WITH_TOLERANCE: 0,
+  PASS_TOLERANCE: 0,
   PASS_WITH_EXCEPTIONS: 0,
   FAIL: 2,
   NOT_VERIFIED: 3,
@@ -228,6 +241,152 @@ export function applyExceptions(issues, exceptions, viewportName) {
   return { issues: unaccepted, accepted };
 }
 
+/** Resolve a layout tolerance config value, capped at 2 CSS px. */
+export function resolveLayoutTolerancePx(tolerance = {}) {
+  const raw = typeof tolerance === 'number' || typeof tolerance === 'string'
+    ? tolerance
+    : (tolerance?.layoutPx ?? tolerance?.geometryPx ?? LAYOUT_TOLERANCE_CAP_PX);
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return LAYOUT_TOLERANCE_CAP_PX;
+  return Math.max(0, Math.min(LAYOUT_TOLERANCE_CAP_PX, value));
+}
+
+/**
+ * Evaluate numeric layout measurements (position, size, spacing) against the
+ * 2px CSS cap. Missing/unparseable measurements are not auto-passed.
+ */
+export function evaluateLayoutMeasurements(measurements = [], tolerancePx = LAYOUT_TOLERANCE_CAP_PX) {
+  const cap = resolveLayoutTolerancePx(tolerancePx);
+  const rows = [];
+  const failures = [];
+  let maxDeltaPx = null;
+  for (const raw of measurements || []) {
+    if (!raw || typeof raw !== 'object') continue;
+    let delta = raw.deltaPx;
+    if (delta === undefined || delta === null) {
+      const e = Number(raw.expected);
+      const a = Number(raw.actual);
+      delta = Number.isFinite(e) && Number.isFinite(a) ? Math.abs(a - e) : null;
+    }
+    const n = delta === null || delta === undefined ? NaN : Number(delta);
+    if (!Number.isFinite(n)) continue;
+    const deltaPx = Math.round(n * 100) / 100;
+    maxDeltaPx = maxDeltaPx === null ? deltaPx : Math.max(maxDeltaPx, deltaPx);
+    const pass = deltaPx <= cap;
+    const row = { ...raw, deltaPx, tolerancePx: cap, pass };
+    rows.push(row);
+    if (!pass) failures.push(row);
+  }
+  return {
+    tolerancePx: cap,
+    capPx: LAYOUT_TOLERANCE_CAP_PX,
+    measuredCount: rows.length,
+    rows,
+    failures,
+    maxDeltaPx,
+    verified: rows.length > 0 && failures.length === 0 && maxDeltaPx !== null && maxDeltaPx <= cap,
+  };
+}
+
+function layoutToleranceFromPixel(vp) {
+  const pixel = vp?.pixel;
+  if (!pixel || typeof pixel !== 'object') {
+    return { valid: false, reason: 'layout_measurement_missing' };
+  }
+  const analysis = pixel.layoutAnalysis && typeof pixel.layoutAnalysis === 'object'
+    ? pixel.layoutAnalysis
+    : null;
+  const layoutOnly = analysis ? analysis.layoutOnly === true : pixel.layoutOnly === true;
+  if (!layoutOnly) {
+    return { valid: false, reason: analysis?.reason || 'pixel_diff_not_layout_only' };
+  }
+  if (analysis) {
+    if (analysis.applicable !== true || analysis.verified !== true) {
+      return { valid: false, reason: analysis.reason || 'layout_not_verified' };
+    }
+    if (analysis.sizeWithinTolerance === false) return { valid: false, reason: 'size_mismatch' };
+    if (analysis.firstUnexplained) return { valid: false, reason: 'layout_cause_unknown' };
+    if (Number.isFinite(Number(analysis.differingPixels))
+      && Number.isFinite(Number(analysis.explainablePixels))
+      && Number(analysis.explainablePixels) !== Number(analysis.differingPixels)) {
+      return { valid: false, reason: 'layout_cause_unknown' };
+    }
+    const shifts = Array.isArray(analysis.shiftsUsed)
+      ? analysis.shiftsUsed
+        .map((key) => String(key).split(',').map(Number))
+        .filter((pair) => pair.length === 2 && pair.every(Number.isFinite))
+      : [];
+    if (shifts.length) {
+      const maxObserved = Math.max(...shifts.map(([dx, dy]) => Math.max(Math.abs(dx), Math.abs(dy))));
+      if (maxObserved > LAYOUT_TOLERANCE_CAP_PX) {
+        return { valid: false, reason: 'layout_delta_exceeds_tolerance' };
+      }
+      return { valid: true, tolerancePx: LAYOUT_TOLERANCE_CAP_PX, maxDeltaPx: maxObserved };
+    }
+  }
+  const rawMaxDelta = pixel.maxLayoutDeltaPx ?? pixel.maxDeltaPx;
+  if (rawMaxDelta === undefined || rawMaxDelta === null) {
+    return { valid: false, reason: 'layout_measurement_missing' };
+  }
+  const maxDelta = Number(rawMaxDelta);
+  if (!Number.isFinite(maxDelta) || maxDelta < 0 || maxDelta > LAYOUT_TOLERANCE_CAP_PX) {
+    return { valid: false, reason: 'layout_delta_exceeds_tolerance' };
+  }
+  return { valid: true, tolerancePx: LAYOUT_TOLERANCE_CAP_PX, maxDeltaPx: maxDelta };
+}
+
+function layoutToleranceOf(vp) {
+  const layout = vp?.layout || vp?.layoutTolerance || vp?.layoutVerification || null;
+  if (!layout || typeof layout !== 'object') {
+    return layoutToleranceFromPixel(vp);
+  }
+  if (layout.causeUnknown === true) return { valid: false, reason: 'layout_cause_unknown' };
+  if (layout.verified !== true && layout.status !== 'PASS' && layout.withinTolerance !== true) {
+    return { valid: false, reason: 'layout_not_verified' };
+  }
+  const onlyLayout = layout.onlyLayout ?? layout.layoutOnly;
+  if (onlyLayout === false || layout.nonLayoutChanges === true) {
+    return { valid: false, reason: 'non_layout_difference' };
+  }
+  const missingMeasurements = layout.missingMeasurements;
+  if ((Array.isArray(missingMeasurements) && missingMeasurements.length)
+    || (typeof missingMeasurements === 'number' && missingMeasurements > 0)
+    || layout.measurementsMissing === true) {
+    return { valid: false, reason: 'layout_measurement_missing' };
+  }
+  if (Array.isArray(layout.issues) && layout.issues.length) {
+    return { valid: false, reason: 'layout_issue' };
+  }
+  if (Array.isArray(layout.blockers) && layout.blockers.length) {
+    return { valid: false, reason: 'layout_blocker' };
+  }
+  if (Number(layout.nonLayoutIssueCount || 0) > 0) {
+    return { valid: false, reason: 'non_layout_difference' };
+  }
+  if (layout.sizeWithinTolerance === false) {
+    return { valid: false, reason: 'size_mismatch' };
+  }
+  const pixelLayoutOnly = layout.pixelLayoutOnly ?? layout.pixelVerified;
+  if (pixelLayoutOnly === false) {
+    return { valid: false, reason: 'pixel_diff_not_layout_only' };
+  }
+  const rawTolerance = layout.tolerancePx ?? layout.capPx ?? layout.layoutTolerancePx ?? LAYOUT_TOLERANCE_CAP_PX;
+  const tolerancePx = Number(rawTolerance);
+  if (!Number.isFinite(tolerancePx) || tolerancePx < 0 || tolerancePx > LAYOUT_TOLERANCE_CAP_PX) {
+    return { valid: false, reason: 'layout_tolerance_exceeds_cap' };
+  }
+  const rawMaxDelta = layout.maxDeltaPx ?? layout.maxOffsetPx ?? layout.maxDeviationPx ?? layout.deltaPx;
+  if (rawMaxDelta === undefined || rawMaxDelta === null) {
+    return { valid: false, reason: 'layout_measurement_missing' };
+  }
+  const maxDeltaPx = Number(rawMaxDelta);
+  if (!Number.isFinite(maxDeltaPx) || maxDeltaPx < 0
+    || maxDeltaPx > LAYOUT_TOLERANCE_CAP_PX || maxDeltaPx > tolerancePx) {
+    return { valid: false, reason: 'layout_delta_exceeds_tolerance' };
+  }
+  return { valid: true, tolerancePx, maxDeltaPx };
+}
+
 function pixelMetricsOf(vp) {
   const pixel = vp?.pixel;
   if (!pixel || typeof pixel !== 'object') return null;
@@ -237,11 +396,20 @@ function pixelMetricsOf(vp) {
   const sizeMatch = pixel.sizeMatch === true;
   const identical = pixel.identical === true;
   const resized = pixel.resized === true;
+  let sizeDeltaPx = null;
+  const ew = Number(pixel.expectedSize?.width);
+  const eh = Number(pixel.expectedSize?.height);
+  const aw = Number(pixel.actualSize?.width);
+  const ah = Number(pixel.actualSize?.height);
+  if (Number.isFinite(ew) && Number.isFinite(eh) && Number.isFinite(aw) && Number.isFinite(ah)) {
+    sizeDeltaPx = Math.max(Math.abs(ew - aw), Math.abs(eh - ah));
+  }
   return {
     known: true,
     ok: validAbsolute && absoluteDiffPixels === 0 && sizeMatch && identical && !resized,
     absoluteDiffPixels: validAbsolute ? absoluteDiffPixels : null,
     sizeMatch,
+    sizeDeltaPx,
     identical,
     resized,
   };
@@ -286,20 +454,32 @@ export function computeQaVerdict({
     const blockers = vp.fidelityBlockers || [];
     const pixelMetrics = pixelMetricsOf(vp);
     const strictPixelMatch = isStrictPixelMatch(vp);
+    const layoutEval = layoutToleranceOf(vp);
+    let layoutValid = Boolean(layoutEval.valid && pixelMetrics);
+    if (layoutValid && !pixelMetrics.sizeMatch) {
+      layoutValid = pixelMetrics.sizeDeltaPx !== null && pixelMetrics.sizeDeltaPx <= layoutEval.tolerancePx;
+    }
+    if (layoutValid && vp.pixel && !pixelMetrics.ok) {
+      const pixelLayoutOnly = vp.pixel.layoutOnly ?? vp.pixel.layoutAnalysis?.layoutOnly;
+      if (pixelLayoutOnly === false) layoutValid = false;
+    }
     let fidelityStatus;
     if (vp.role === 'responsive-only') fidelityStatus = 'RESPONSIVE_ONLY';
     else if (vp.role === 'technical-only') fidelityStatus = 'NOT_VERIFIED';
     else if (vp.role === 'unverified' || blockers.length) fidelityStatus = 'NOT_VERIFIED';
     else if (split.issues.length) fidelityStatus = 'DIFF';
     else if (pixelMetrics && !pixelMetrics.ok) {
-      // Absolute differing pixels / size mismatch stay DIFF unless a pixel_diff
-      // issue was explicitly accepted by the user as an exception.
+      // Absolute differing pixels / size mismatch stay DIFF unless either the
+      // user approved a pixel_diff exception or layout-only verification proves
+      // every difference is a <=2px layout shift with all non-layout checks intact.
       const pixelAccepted = split.accepted.some((issue) => issue.code === 'pixel_diff');
-      fidelityStatus = pixelAccepted ? 'PASS_WITH_EXCEPTIONS' : 'DIFF';
+      if (pixelAccepted) fidelityStatus = 'PASS_WITH_EXCEPTIONS';
+      else if (layoutValid) fidelityStatus = 'WITHIN_TOLERANCE';
+      else fidelityStatus = 'DIFF';
     } else if (split.accepted.length) fidelityStatus = 'PASS_WITH_EXCEPTIONS';
     else if (strictPixelMatch) fidelityStatus = 'MATCH';
     else if (pixelMetrics) fidelityStatus = pixelMetrics.ok ? 'NOT_VERIFIED' : 'DIFF';
-    else fidelityStatus = vp.fidelityStatus && !['MATCH', 'PASS_WITH_EXCEPTIONS'].includes(vp.fidelityStatus)
+    else fidelityStatus = vp.fidelityStatus && !['MATCH', 'PASS_WITH_EXCEPTIONS', 'WITHIN_TOLERANCE'].includes(vp.fidelityStatus)
       ? vp.fidelityStatus
       : 'NOT_VERIFIED';
     return {
@@ -311,6 +491,7 @@ export function computeQaVerdict({
       fidelityBlockers: blockers,
       fidelityStatus,
       strictPixelMatch,
+      layoutVerified: layoutValid,
     };
   });
 
@@ -343,17 +524,19 @@ export function computeQaVerdict({
 
   let fidelity;
   if (mode !== 'full') fidelity = 'NOT_VERIFIED';
-  else if (fidelityFailures.length) fidelity = 'FAIL';
+  else if (fidelityFailures.length || nonResponsive.some((vp) => vp.fidelityStatus === 'DIFF')) fidelity = 'FAIL';
   else if (blockers.length || !nonResponsive.length || nonResponsive.every((vp) => vp.fidelityStatus === 'RESPONSIVE_ONLY')) fidelity = 'NOT_VERIFIED';
   else if (nonResponsive.some((vp) => vp.fidelityStatus === 'NOT_VERIFIED')) fidelity = 'NOT_VERIFIED';
   else if (nonResponsive.some((vp) => vp.fidelityStatus === 'PASS_WITH_EXCEPTIONS')) fidelity = 'PASS_WITH_EXCEPTIONS';
   else if (nonResponsive.every((vp) => vp.fidelityStatus === 'MATCH')) fidelity = 'PASS';
+  else if (nonResponsive.every((vp) => vp.fidelityStatus === 'MATCH' || vp.fidelityStatus === 'WITHIN_TOLERANCE')) fidelity = 'WITHIN_TOLERANCE';
   else fidelity = 'NOT_VERIFIED';
 
   let status;
   if (technical === 'FAIL' || fidelity === 'FAIL') status = QA_STATUS.FAIL;
   else if (mode !== 'full' || technical === 'NOT_VERIFIED' || fidelity === 'NOT_VERIFIED') status = QA_STATUS.NOT_VERIFIED;
   else if (fidelity === 'PASS_WITH_EXCEPTIONS') status = QA_STATUS.PASS_WITH_EXCEPTIONS;
+  else if (fidelity === 'WITHIN_TOLERANCE') status = QA_STATUS.PASS_WITHIN_TOLERANCE;
   else status = QA_STATUS.PASS;
 
   const compareViewports = nonResponsive.filter((vp) => vp.role === 'compare');
@@ -372,7 +555,8 @@ export function computeQaVerdict({
     && acceptedExceptions.length === 0
     && pixelPerfect;
   const statusLabel = status === QA_STATUS.PASS && !match100 ? 'ĐẠT' : QA_STATUS_LABEL[status];
-  const ok = status === QA_STATUS.PASS || status === QA_STATUS.PASS_WITH_EXCEPTIONS;
+  const withinTolerance = status === QA_STATUS.PASS_WITHIN_TOLERANCE;
+  const ok = status === QA_STATUS.PASS || status === QA_STATUS.PASS_WITH_EXCEPTIONS || status === QA_STATUS.PASS_WITHIN_TOLERANCE;
   return {
     status,
     statusLabel,
@@ -380,6 +564,7 @@ export function computeQaVerdict({
     ok,
     verified: ok,
     match100,
+    withinTolerance,
     technical,
     fidelity,
     technicalIssues,

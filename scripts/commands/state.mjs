@@ -47,11 +47,11 @@ function assertVerifiedQa(config, runId, flags) {
   }
   const report = readJson(reportPath);
   const status = report?.summary?.status;
-  const verified = report?.verified === true || (report?.mode === 'full' && (status === 'PASS' || status === 'PASS_WITH_EXCEPTIONS'));
-  if (!verified || !(status === 'PASS' || status === 'PASS_WITH_EXCEPTIONS')) {
+  const verified = report?.verified === true || (report?.mode === 'full' && (status === 'PASS' || status === 'PASS_WITHIN_TOLERANCE' || status === 'PASS_WITH_EXCEPTIONS'));
+  if (!verified || !(status === 'PASS' || status === 'PASS_WITHIN_TOLERANCE' || status === 'PASS_WITH_EXCEPTIONS')) {
     const blockers = (report?.fidelity?.blockers || []).map((b) => b.code).join(', ');
     const detail = blockers || report?.summary?.fidelity || report?.summary?.technical || 'not verified';
-    throw new Error(`Cannot set status awaiting_user: QA report "${reportPath}" is "${status || 'unknown'}" (${detail}). Only a verified PASS or PASS_WITH_EXCEPTIONS report (full mode with baseline) can move to awaiting_user; fix the section and re-run leo-qa.`);
+    throw new Error(`Cannot set status awaiting_user: QA report "${reportPath}" is "${status || 'unknown'}" (${detail}). Only a verified PASS, PASS_WITHIN_TOLERANCE or PASS_WITH_EXCEPTIONS report (full mode with baseline) can move to awaiting_user; fix the section and re-run leo-qa.`);
   }
   return reportPath;
 }

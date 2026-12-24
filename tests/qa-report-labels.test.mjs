@@ -204,3 +204,172 @@ test('CLI qa report prints absolute vs tolerance pixel counts and MATCH 100%: NO
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+function withinToleranceReport() {
+  const pixel = {
+    width: 20,
+    height: 16,
+    expectedSize: { width: 20, height: 16 },
+    actualSize: { width: 20, height: 16 },
+    sizeMatch: true,
+    resized: false,
+    threshold: 0,
+    totalPixels: 320,
+    absoluteDiffPixels: 8,
+    absoluteOverlapDiffPixels: 8,
+    nonOverlapPixels: 0,
+    toleranceExceededPixels: 8,
+    overlapToleranceExceededPixels: 8,
+    diffPixels: 8,
+    overlapDiffPixels: 8,
+    diffRatio: 8 / 320,
+    matchPercent: 97.5,
+    identical: false,
+    layoutOnly: true,
+    layoutAnalysis: {
+      applicable: true,
+      verified: true,
+      layoutOnly: true,
+      identical: false,
+      sameSize: true,
+      sizeWithinTolerance: true,
+      sizeDeltaPx: 0,
+      widthDelta: 0,
+      heightDelta: 0,
+      maxShiftPx: 2,
+      reason: 'layout_shift_only',
+      shiftsUsed: ['1,0'],
+      explainablePixels: 8,
+      differingPixels: 8,
+      firstUnexplained: null,
+    },
+    artifacts: null,
+  };
+  const layout = {
+    verified: true,
+    status: 'PASS',
+    withinTolerance: true,
+    onlyLayout: true,
+    tolerancePx: 2,
+    capPx: 2,
+    maxDeltaPx: 1.5,
+    measuredCount: 4,
+    missingMeasurements: [],
+    failures: [],
+    pixelLayoutOnly: true,
+    sizeWithinTolerance: true,
+    nonLayoutIssueCount: 0,
+  };
+  const attributeTable = [{
+    viewport: 'desktop',
+    text: '(section image)',
+    tag: 'pixel',
+    property: 'pixelDiff',
+    expected: '0 px absolute (threshold 0, 100% exact)',
+    actual: '8 px absolute (97.5% exact); layout-only shift verified <= 2px (max measured delta 1.5px)',
+    deviation: '8 px absolute (layout-only <= 1.5px)',
+    pass: true,
+    code: null,
+    withinTolerance: true,
+    layout: true,
+  }];
+  return {
+    schemaVersion: 2,
+    kind: 'leo-ui-kit.qa-report',
+    generatedAt: '2026-12-24T00:00:00.000Z',
+    mode: 'full',
+    ok: true,
+    verified: true,
+    match100: false,
+    withinTolerance: true,
+    statusLabel: 'ĐẠT TRONG DUNG SAI',
+    url: 'https://example.test/',
+    selector: 'section.hero',
+    summary: {
+      status: 'PASS_WITHIN_TOLERANCE',
+      statusLabel: 'ĐẠT TRONG DUNG SAI',
+      technical: 'PASS',
+      fidelity: 'WITHIN_TOLERANCE',
+      match100: false,
+      withinTolerance: true,
+      layoutTolerancePx: 2,
+      layoutToleranceCapPx: 2,
+      issues: 0,
+      warnings: 0,
+      blockers: 0,
+      acceptedExceptions: 0,
+      viewports: [{ name: 'desktop', width: 100, height: 100, role: 'compare', technical: 'PASS', fidelity: 'WITHIN_TOLERANCE', issues: 0, warnings: 0 }],
+    },
+    fidelity: {
+      status: 'WITHIN_TOLERANCE',
+      match100: false,
+      withinTolerance: true,
+      layoutTolerance: { tolerancePx: 2, capPx: 2, appliesTo: ['position', 'size', 'spacing'] },
+      blockers: [],
+      acceptedExceptions: [],
+      attributeTable,
+      viewports: [{ name: 'desktop', pixel, layout, withinTolerance: true, artifacts: null, issues: [], acceptedIssues: [], blockers: [], attributeTable, warnings: [] }],
+    },
+    viewports: [{
+      name: 'desktop',
+      width: 100,
+      height: 100,
+      url: 'https://example.test/',
+      selector: 'section.hero',
+      role: 'compare',
+      screenshot: {
+        full: { relativePath: 'screenshots/desktop-full.png' },
+        section: { relativePath: 'screenshots/desktop-section.png' },
+      },
+      technical: { status: 'PASS', issues: [] },
+      fidelity: {
+        status: 'WITHIN_TOLERANCE',
+        pixel,
+        pixelPerfect: false,
+        layout,
+        withinTolerance: true,
+        artifacts: null,
+        issues: [],
+        acceptedIssues: [],
+        blockers: [],
+        attributeTable,
+        warnings: [],
+      },
+      interactions: [],
+      issues: [],
+      warnings: [],
+    }],
+    issues: [],
+    warnings: [],
+  };
+}
+
+test('HTML report shows ĐẠT TRONG DUNG SAI for verified 1-2px layout-only differences, not MATCH 100%', () => {
+  const html = buildQaHtml(withinToleranceReport(), '.');
+  assert.match(html, /PASS_WITHIN_TOLERANCE/);
+  assert.match(html, /ĐẠT TRONG DUNG SAI/);
+  assert.match(html, /MATCH 100%:[\s\S]*?>NO</);
+  assert.doesNotMatch(html, /MATCH 100%:[\s\S]*?>YES</);
+  assert.match(html, /Within tolerance \(2px layout\):[\s\S]*?>YES \(ĐẠT TRONG DUNG SAI\)</);
+  assert.match(html, /Layout tolerance: tolerance <strong>2px<\/strong> \(cap 2px\), max measured delta <strong>1\.5px<\/strong>.*verified: <strong>yes<\/strong>/);
+  assert.match(html, /PASS_WITHIN_TOLERANCE \(ĐẠT TRONG DUNG SAI\)/);
+});
+
+test('CLI qa report shows ĐẠT TRONG DUNG SAI and MATCH 100%: NO for layout-only tolerance', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'leo-ui-kit-qa-tolerance-'));
+  try {
+    fs.writeFileSync(path.join(dir, '.leo-ui-kit.json'), JSON.stringify({ schemaVersion: 1, theme: 'demo_theme' }));
+    const reportPath = path.join(dir, 'qa-report.json');
+    fs.writeFileSync(reportPath, JSON.stringify(withinToleranceReport(), null, 2));
+    const result = spawnSync(process.execPath, [cli, 'qa', 'report', '--report', reportPath, '--config', path.join(dir, '.leo-ui-kit.json')], {
+      cwd: dir,
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    assert.match(result.stdout, /QA PASS_WITHIN_TOLERANCE \(ĐẠT TRONG DUNG SAI\)/);
+    assert.match(result.stdout, /MATCH 100%: NO, within tolerance: YES/);
+    assert.match(result.stdout, /layout\[desktop\]: verified yes, tolerance 2px \(cap 2px\), max delta 1\.5px, only layout yes, pixel layout-only yes/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

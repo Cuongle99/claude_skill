@@ -70,7 +70,15 @@
       "type": "object",
       "properties": {
         "viewports": { "type": "object" },
-        "tolerance": { "type": "object" }
+        "tolerance": {
+          "type": "object",
+          "description": "Layout tolerance is capped at 2 CSS px for position, size and spacing (layoutPx/geometryPx values above 2 are clamped to 2).",
+          "properties": {
+            "layoutPx": { "type": "number", "minimum": 0, "maximum": 2, "default": 2 },
+            "geometryPx": { "type": "number", "minimum": 0, "maximum": 2, "default": 2 },
+            "fontSizePx": { "type": "number", "minimum": 0, "default": 1 }
+          }
+        }
       }
     },
     "policies": {

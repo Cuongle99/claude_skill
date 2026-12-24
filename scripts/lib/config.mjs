@@ -324,7 +324,8 @@ export function buildConfigTemplate(detection) {
         mobile: { width: 390, height: 844 },
       },
       tolerance: {
-        geometryPx: 4,
+        layoutPx: 2,
+        geometryPx: 2,
         fontSizePx: 1,
         color: 'exact',
       },

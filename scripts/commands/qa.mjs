@@ -8,7 +8,7 @@ import { pathExists } from '../lib/util.mjs';
 
 function reportExitCode(report) {
   const status = report?.summary?.status;
-  if (status === 'PASS' || status === 'PASS_WITH_EXCEPTIONS') return 0;
+  if (status === 'PASS' || status === 'PASS_WITHIN_TOLERANCE' || status === 'PASS_WITH_EXCEPTIONS') return 0;
   if (status === 'FAIL') return 2;
   if (status === 'NOT_VERIFIED') return 3;
   return report?.ok ? 0 : 2;
@@ -18,10 +18,16 @@ function reportStatusDisplay(report) {
   const summary = report?.summary || {};
   const status = summary.status || (report?.ok ? 'PASS' : 'FAIL');
   const match100 = report?.match100 === true && status === 'PASS';
+  const withinTolerance = status === 'PASS_WITHIN_TOLERANCE' && !match100;
   let label = summary.statusLabel || report?.statusLabel || QA_STATUS_LABEL[status] || '';
   // Never print a "MATCH 100%" label when the report does not confirm match100.
   if (status === 'PASS' && !match100) label = 'ĐẠT';
-  return { status, label, match100 };
+  return { status, label, match100, withinTolerance };
+}
+
+function layoutSummaryText(layout) {
+  if (!layout) return '';
+  return `verified ${layout.verified === true ? 'yes' : 'no'}, tolerance ${layout.tolerancePx ?? 2}px (cap ${layout.capPx ?? 2}px), max delta ${layout.maxDeltaPx ?? 'n/a'}px, only layout ${layout.onlyLayout === true ? 'yes' : 'no'}, pixel layout-only ${layout.pixelLayoutOnly === true ? 'yes' : 'no'}${layout.reason ? `, reason ${layout.reason}` : ''}`;
 }
 
 function pixelSummaryText(pixel) {
@@ -90,16 +96,17 @@ export async function qaCommand(positionals, flags, context) {
     } else {
       const s = report.summary;
       const display = reportStatusDisplay(report);
-      console.log(`QA ${display.status} (${display.label}) — technical ${s.technical}, fidelity ${s.fidelity}, MATCH 100%: ${display.match100 ? 'YES' : 'NO'}`);
+      console.log(`QA ${display.status} (${display.label}) — technical ${s.technical}, fidelity ${s.fidelity}, MATCH 100%: ${display.match100 ? 'YES' : 'NO'}, within tolerance: ${display.withinTolerance ? 'YES' : 'NO'}`);
       console.log(`Mode: ${report.mode}; issues: ${s.issues}, blockers: ${s.blockers}, warnings: ${s.warnings}, accepted exceptions: ${s.acceptedExceptions}`);
       console.log(`URL: ${report.url}`);
       console.log(`Report: ${path.join(outDir, 'qa-report.html')}`);
       console.log(`JSON:   ${path.join(outDir, 'qa-report.json')}`);
-      const pixelByViewport = new Map((report.fidelity?.viewports || []).map((v) => [v.name, v.pixel]));
+      const fidelityByViewport = new Map((report.fidelity?.viewports || []).map((v) => [v.name, v]));
       for (const vp of s.viewports) {
         console.log(`  ${vp.name} ${vp.width}x${vp.height} [${vp.role}]: technical ${vp.technical}, fidelity ${vp.fidelity}, ${vp.issues} issue(s), ${vp.warnings} warning(s)`);
-        const pixel = pixelByViewport.get(vp.name);
-        if (pixel) console.log(`    pixels: ${pixelSummaryText(pixel)}`);
+        const entry = fidelityByViewport.get(vp.name);
+        if (entry?.pixel) console.log(`    pixels: ${pixelSummaryText(entry.pixel)}`);
+        if (entry?.layout) console.log(`    layout: ${layoutSummaryText(entry.layout)}`);
       }
       for (const blocker of report.fidelity.blockers.slice(0, 20)) {
         console.log(`  [BLOCKER][${blocker.viewport || 'global'}] ${blocker.code}: ${blocker.message}`);
@@ -129,10 +136,11 @@ export async function qaCommand(positionals, flags, context) {
       const issues = report.issues || [];
       const warnings = report.warnings || [];
       const display = reportStatusDisplay(report);
-      console.log(`QA ${display.status} (${display.label}) — technical ${summary.technical || 'n/a'}, fidelity ${summary.fidelity || 'n/a'}, MATCH 100%: ${display.match100 ? 'YES' : 'NO'}`);
+      console.log(`QA ${display.status} (${display.label}) — technical ${summary.technical || 'n/a'}, fidelity ${summary.fidelity || 'n/a'}, MATCH 100%: ${display.match100 ? 'YES' : 'NO'}, within tolerance: ${display.withinTolerance ? 'YES' : 'NO'}`);
       console.log(`  ${summary.issues ?? issues.length} issue(s), ${summary.warnings ?? warnings.length} warning(s), ${summary.blockers ?? (report.fidelity?.blockers || []).length} blocker(s)`);
       for (const vp of report.fidelity?.viewports || []) {
         if (vp.pixel) console.log(`  pixels[${vp.name}]: ${pixelSummaryText(vp.pixel)}`);
+        if (vp.layout) console.log(`  layout[${vp.name}]: ${layoutSummaryText(vp.layout)}`);
       }
       for (const issue of issues) console.log(`  [ERROR][${issue.viewport || '-'}] ${issue.code}: ${issue.message}`);
       for (const warning of warnings) console.log(`  [WARN][${warning.viewport || '-'}] ${warning.code}: ${warning.message}`);

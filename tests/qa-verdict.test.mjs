@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildViewportPlan, computeQaVerdict, QA_STATUS } from '../scripts/lib/qa-eval.mjs';
+import { diffImages } from '../scripts/lib/pixel-diff.mjs';
+import {
+  buildViewportPlan,
+  computeQaVerdict,
+  evaluateLayoutMeasurements,
+  resolveLayoutTolerancePx,
+  LAYOUT_TOLERANCE_CAP_PX,
+  QA_STATUS,
+} from '../scripts/lib/qa-eval.mjs';
 
 function baselineWith(viewports, sourceType = 'demo') {
   return {
@@ -45,6 +53,37 @@ function compareVp(overrides = {}) {
     pixel: strictPixel(),
     ...overrides,
   };
+}
+
+function layoutVerified(overrides = {}) {
+  return {
+    verified: true,
+    status: 'PASS',
+    withinTolerance: true,
+    onlyLayout: true,
+    tolerancePx: LAYOUT_TOLERANCE_CAP_PX,
+    capPx: LAYOUT_TOLERANCE_CAP_PX,
+    maxDeltaPx: 1,
+    pixelLayoutOnly: true,
+    missingMeasurements: [],
+    failures: [],
+    sizeWithinTolerance: true,
+    nonLayoutIssueCount: 0,
+    ...overrides,
+  };
+}
+
+function layoutImage(width, height, rect, color = [255, 0, 0, 255]) {
+  const data = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const inside = rect && x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h;
+      const c = inside ? color : [255, 255, 255, 255];
+      const o = (y * width + x) * 4;
+      data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = c[3];
+    }
+  }
+  return { width, height, data };
 }
 
 test('identical baseline image and passing technical QA -> PASS with MATCH 100% for threshold=0 and threshold>0', () => {
@@ -368,4 +407,238 @@ test('a baseline viewport omitted from the QA run leaves fidelity NOT VERIFIED',
   });
   assert.equal(verdict.status, QA_STATUS.NOT_VERIFIED);
   assert.equal(verdict.ok, false);
+});
+
+test('1-2px layout-only difference -> PASS_WITHIN_TOLERANCE (ĐẠT TRONG DUNG SAI), never MATCH 100%', () => {
+  const baseline = baselineWith([{ name: 'desktop', width: 1920, height: 1080 }]);
+  const plan = buildViewportPlan({
+    requestedViewports: [{ name: 'desktop', width: 1920, height: 1080 }],
+    baseline,
+  });
+  const base = layoutImage(20, 16, { x: 5, y: 5, w: 6, h: 4 });
+  for (const shift of [1, 2]) {
+    const moved = layoutImage(20, 16, { x: 5 + shift, y: 5, w: 6, h: 4 });
+    const pixel = diffImages(base, moved);
+    assert.equal(pixel.identical, false);
+    assert.equal(pixel.layoutAnalysis.layoutOnly, true);
+    const verdict = computeQaVerdict({
+      mode: plan.mode,
+      globalBlockers: plan.globalBlockers,
+      requiredCompareViewports: plan.requiredCompareViewports,
+      viewports: [compareVp({
+        fidelityStatus: 'WITHIN_TOLERANCE',
+        pixelPerfect: false,
+        pixel,
+        layout: layoutVerified({ maxDeltaPx: shift, tolerancePx: 2 }),
+      })],
+    });
+    assert.equal(verdict.status, QA_STATUS.PASS_WITHIN_TOLERANCE);
+    assert.equal(verdict.status, QA_STATUS.PASS_WITH_TOLERANCE);
+    assert.equal(verdict.statusLabel, 'ĐẠT TRONG DUNG SAI');
+    assert.equal(verdict.ok, true);
+    assert.equal(verdict.verified, true);
+    assert.equal(verdict.match100, false);
+    assert.equal(verdict.withinTolerance, true);
+    assert.equal(verdict.fidelity, 'WITHIN_TOLERANCE');
+    assert.equal(verdict.exitCode, 0);
+    assert.equal(verdict.viewports[0].fidelityStatus, 'WITHIN_TOLERANCE');
+
+    // Without an explicit layout object, verified pixel layoutAnalysis (shiftsUsed)
+    // is still enough measurement to grant the <=2px layout tolerance.
+    const inferred = computeQaVerdict({
+      mode: plan.mode,
+      globalBlockers: plan.globalBlockers,
+      requiredCompareViewports: plan.requiredCompareViewports,
+      viewports: [compareVp({
+        fidelityStatus: 'WITHIN_TOLERANCE',
+        pixelPerfect: false,
+        pixel,
+      })],
+    });
+    assert.equal(inferred.status, QA_STATUS.PASS_WITHIN_TOLERANCE);
+    assert.equal(inferred.statusLabel, 'ĐẠT TRONG DUNG SAI');
+    assert.equal(inferred.match100, false);
+  }
+});
+
+test('layout tolerance above 2px is rejected (no 4px / 3% threshold)', () => {
+  assert.equal(LAYOUT_TOLERANCE_CAP_PX, 2);
+  assert.equal(resolveLayoutTolerancePx({ geometryPx: 4 }), 2);
+  assert.equal(resolveLayoutTolerancePx({ layoutPx: 2 }), 2);
+  const measurements = [{ property: 'positionY', deltaPx: 1.5 }, { property: 'sectionHeight', deltaPx: 2 }];
+  const ok = evaluateLayoutMeasurements(measurements, 2);
+  assert.equal(ok.verified, true);
+  assert.equal(ok.maxDeltaPx, 2);
+  const exceeded = evaluateLayoutMeasurements([{ property: 'sectionHeight', deltaPx: 3 }], 2);
+  assert.equal(exceeded.verified, false);
+  assert.equal(exceeded.failures.length, 1);
+
+  const baseline = baselineWith([{ name: 'desktop', width: 1920, height: 1080 }]);
+  const plan = buildViewportPlan({
+    requestedViewports: [{ name: 'desktop', width: 1920, height: 1080 }],
+    baseline,
+  });
+  const base = layoutImage(20, 16, { x: 5, y: 5, w: 6, h: 4 });
+  const moved = layoutImage(20, 16, { x: 6, y: 5, w: 6, h: 4 });
+  const pixel = diffImages(base, moved);
+  const tooFar = computeQaVerdict({
+    mode: plan.mode,
+    globalBlockers: plan.globalBlockers,
+    requiredCompareViewports: plan.requiredCompareViewports,
+    viewports: [compareVp({
+      fidelityStatus: 'WITHIN_TOLERANCE',
+      pixelPerfect: false,
+      pixel,
+      layout: layoutVerified({ maxDeltaPx: 3 }),
+    })],
+  });
+  assert.equal(tooFar.status, QA_STATUS.FAIL);
+  assert.equal(tooFar.match100, false);
+  assert.equal(tooFar.withinTolerance, false);
+  assert.equal(tooFar.ok, false);
+
+  const capBypass = computeQaVerdict({
+    mode: plan.mode,
+    globalBlockers: plan.globalBlockers,
+    requiredCompareViewports: plan.requiredCompareViewports,
+    viewports: [compareVp({
+      fidelityStatus: 'WITHIN_TOLERANCE',
+      pixelPerfect: false,
+      pixel,
+      layout: layoutVerified({ tolerancePx: 4, maxDeltaPx: 2 }),
+    })],
+  });
+  assert.equal(capBypass.ok, false);
+  assert.equal(capBypass.match100, false);
+});
+
+test('1px layout offset with color change or non-layout issue is not accepted', () => {
+  const baseline = baselineWith([{ name: 'desktop', width: 1920, height: 1080 }]);
+  const plan = buildViewportPlan({
+    requestedViewports: [{ name: 'desktop', width: 1920, height: 1080 }],
+    baseline,
+  });
+  const base = layoutImage(20, 16, { x: 5, y: 5, w: 6, h: 4 });
+  const recolored = layoutImage(20, 16, { x: 6, y: 5, w: 6, h: 4 }, [0, 0, 255, 255]);
+  const pixel = diffImages(base, recolored);
+  assert.equal(pixel.layoutAnalysis.layoutOnly, false);
+
+  // Even if a caller claims layout verification, pixel analysis proving a non-layout change blocks it.
+  const forced = computeQaVerdict({
+    mode: plan.mode,
+    globalBlockers: plan.globalBlockers,
+    requiredCompareViewports: plan.requiredCompareViewports,
+    viewports: [compareVp({
+      fidelityStatus: 'WITHIN_TOLERANCE',
+      pixelPerfect: false,
+      pixel,
+      layout: layoutVerified({ maxDeltaPx: 1 }),
+    })],
+  });
+  assert.equal(forced.status, QA_STATUS.FAIL);
+  assert.equal(forced.ok, false);
+  assert.equal(forced.match100, false);
+  assert.equal(forced.withinTolerance, false);
+
+  const pixelOnly = computeQaVerdict({
+    mode: plan.mode,
+    globalBlockers: plan.globalBlockers,
+    requiredCompareViewports: plan.requiredCompareViewports,
+    viewports: [compareVp({
+      fidelityStatus: 'WITHIN_TOLERANCE',
+      pixelPerfect: false,
+      pixel,
+    })],
+  });
+  assert.equal(pixelOnly.status, QA_STATUS.FAIL);
+  assert.equal(pixelOnly.ok, false);
+  assert.equal(pixelOnly.match100, false);
+  assert.equal(pixelOnly.withinTolerance, false);
+
+  const styleIssue = computeQaVerdict({
+    mode: plan.mode,
+    globalBlockers: plan.globalBlockers,
+    requiredCompareViewports: plan.requiredCompareViewports,
+    viewports: [compareVp({
+      fidelityStatus: 'DIFF',
+      fidelityIssues: [{ code: 'reference_style_mismatch', property: 'color', message: 'color changed', deviation: 'rgb(0,0,255)' }],
+      pixelPerfect: false,
+      pixel: diffImages(base, layoutImage(20, 16, { x: 6, y: 5, w: 6, h: 4 })),
+      layout: layoutVerified({ maxDeltaPx: 1 }),
+    })],
+  });
+  assert.equal(styleIssue.status, QA_STATUS.FAIL);
+  assert.equal(styleIssue.match100, false);
+  assert.equal(styleIssue.withinTolerance, false);
+});
+
+test('missing measurements, unknown cause, or technical FAIL cannot become ĐẠT TRONG DUNG SAI', () => {
+  const baseline = baselineWith([{ name: 'desktop', width: 1920, height: 1080 }]);
+  const plan = buildViewportPlan({
+    requestedViewports: [{ name: 'desktop', width: 1920, height: 1080 }],
+    baseline,
+  });
+  const base = layoutImage(20, 16, { x: 5, y: 5, w: 6, h: 4 });
+  const moved = layoutImage(20, 16, { x: 6, y: 5, w: 6, h: 4 });
+  const pixel = diffImages(base, moved);
+
+  const plainPixel = { ...pixel };
+  delete plainPixel.layoutAnalysis;
+  delete plainPixel.layoutOnly;
+  const noLayout = computeQaVerdict({
+    mode: plan.mode,
+    globalBlockers: plan.globalBlockers,
+    requiredCompareViewports: plan.requiredCompareViewports,
+    viewports: [compareVp({ fidelityStatus: 'DIFF', pixelPerfect: false, pixel: plainPixel })],
+  });
+  assert.equal(noLayout.ok, false);
+  assert.equal(noLayout.match100, false);
+  assert.equal(noLayout.withinTolerance, false);
+
+  const missingDelta = computeQaVerdict({
+    mode: plan.mode,
+    globalBlockers: plan.globalBlockers,
+    requiredCompareViewports: plan.requiredCompareViewports,
+    viewports: [compareVp({
+      fidelityStatus: 'WITHIN_TOLERANCE',
+      pixelPerfect: false,
+      pixel,
+      layout: layoutVerified({ maxDeltaPx: null }),
+    })],
+  });
+  assert.equal(missingDelta.ok, false);
+  assert.equal(missingDelta.match100, false);
+
+  const blocker = computeQaVerdict({
+    mode: plan.mode,
+    globalBlockers: plan.globalBlockers,
+    requiredCompareViewports: plan.requiredCompareViewports,
+    viewports: [compareVp({
+      fidelityStatus: 'NOT_VERIFIED',
+      fidelityBlockers: [{ code: 'layout_measurement_missing', message: 'measurements missing' }],
+      pixelPerfect: false,
+      pixel,
+      layout: layoutVerified({ verified: false, status: 'NOT_VERIFIED', withinTolerance: false, missingMeasurements: [{ property: 'positionY' }] }),
+    })],
+  });
+  assert.equal(blocker.status, QA_STATUS.NOT_VERIFIED);
+  assert.equal(blocker.ok, false);
+  assert.equal(blocker.match100, false);
+
+  const technicalFail = computeQaVerdict({
+    mode: plan.mode,
+    globalBlockers: plan.globalBlockers,
+    requiredCompareViewports: plan.requiredCompareViewports,
+    viewports: [compareVp({
+      technicalStatus: 'FAIL',
+      technicalIssues: [{ code: 'bad_link', category: 'technical', message: 'placeholder' }],
+      fidelityStatus: 'WITHIN_TOLERANCE',
+      pixelPerfect: false,
+      pixel,
+      layout: layoutVerified({ maxDeltaPx: 1 }),
+    })],
+  });
+  assert.equal(technicalFail.status, QA_STATUS.FAIL);
+  assert.equal(technicalFail.match100, false);
+  assert.equal(technicalFail.withinTolerance, false);
 });

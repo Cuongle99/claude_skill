@@ -16,7 +16,7 @@ function baseConfig() {
     baseUrl: 'http://localhost/shop/',
     theme: 'fixture_theme',
     media: { forbiddenSourceHosts: [] },
-    qa: { tolerance: { geometryPx: 4, fontSizePx: 1 } },
+    qa: { tolerance: { layoutPx: 2, geometryPx: 2, fontSizePx: 1 } },
   };
 }
 

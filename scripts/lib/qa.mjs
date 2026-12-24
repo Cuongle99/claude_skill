@@ -7,8 +7,11 @@ import { decodePng, diffImages, encodePng } from './pixel-diff.mjs';
 import {
   buildViewportPlan,
   computeQaVerdict,
+  evaluateLayoutMeasurements,
   normalizeExceptions,
   QA_STATUS_LABEL,
+  resolveLayoutTolerancePx,
+  LAYOUT_TOLERANCE_CAP_PX,
 } from './qa-eval.mjs';
 import { ensureDir, nowIso, readJson, relativeTo, sleep, writeJson, writeText } from './util.mjs';
 
@@ -78,6 +81,55 @@ function makeCheck(property, expected, actual, pass, extra = {}) {
   };
 }
 
+function roundPx(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+}
+
+function parsePxTokens(value) {
+  const text = String(value ?? '').trim();
+  if (!text) return null;
+  const parts = text.split(/\s+/);
+  const numbers = [];
+  for (const part of parts) {
+    const match = part.match(/^(-?\d+(?:\.\d+)?)px$/i);
+    if (!match) return null;
+    numbers.push(Number(match[1]));
+  }
+  return numbers;
+}
+
+function expandBoxTokens(numbers) {
+  if (!numbers || !numbers.length) return null;
+  if (numbers.length === 1) return [numbers[0], numbers[0], numbers[0], numbers[0]];
+  if (numbers.length === 2) return [numbers[0], numbers[1], numbers[0], numbers[1]];
+  if (numbers.length === 3) return [numbers[0], numbers[1], numbers[2], numbers[1]];
+  if (numbers.length === 4) return [...numbers];
+  return null;
+}
+
+function compareSpacingValue(expected, actual) {
+  const expectedText = String(expected ?? '').trim();
+  const actualText = String(actual ?? '').trim();
+  if (!expectedText && !actualText) return { comparable: true, deltaPx: 0 };
+  if (!expectedText || !actualText) return { comparable: false, reason: 'missing' };
+  const expectedNumbers = parsePxTokens(expectedText);
+  const actualNumbers = parsePxTokens(actualText);
+  if (expectedNumbers && actualNumbers) {
+    const expectedBox = expandBoxTokens(expectedNumbers);
+    const actualBox = expandBoxTokens(actualNumbers);
+    if (!expectedBox || !actualBox) return { comparable: false, reason: 'incomparable' };
+    const maxDelta = Math.max(...expectedBox.map((value, index) => Math.abs(value - actualBox[index])));
+    return { comparable: true, deltaPx: roundPx(maxDelta) };
+  }
+  if (!expectedNumbers && !actualNumbers) {
+    return expectedText === actualText
+      ? { comparable: true, deltaPx: 0 }
+      : { comparable: false, reason: 'incomparable' };
+  }
+  return { comparable: false, reason: 'incomparable' };
+}
+
 function loadReferenceDetails(referenceDir, vp) {
   const files = vp.detailsFiles || {};
   const read = (key, fallback) => {
@@ -135,10 +187,10 @@ function resolveReferenceSection({ refDir, refVp, refSectionIndex, localProbe })
   return { refSection, details, blocker: null };
 }
 
-function compareWithReference({ refVp, refSection, details, localProbe, config }) {
+export function compareWithReference({ refVp, refSection, details, localProbe, config }) {
   const tolerance = config.qa?.tolerance || {};
   const fontTol = tolerance.fontSizePx ?? 1;
-  const geomTol = tolerance.geometryPx ?? 4;
+  const layoutTol = resolveLayoutTolerancePx(tolerance);
   const refTypography = (details.typography || []).filter((t) => Number(t.sectionIndex) === Number(refSection.index));
   const localSamples = localProbe.textSamples || [];
   const localByKey = new Map(localSamples.map((s) => [normKey(s.text), s]));
@@ -146,7 +198,114 @@ function compareWithReference({ refVp, refSection, details, localProbe, config }
   const warnings = [];
   const comparisons = [];
   const attributeRows = [];
+  const layoutMeasurements = [];
+  const missingMeasurements = [];
   let matchedCount = 0;
+  const recordLayout = ({
+    text,
+    tag,
+    property,
+    expected,
+    actual,
+    deltaPx,
+    comparable = true,
+    missingReason = null,
+    deviation = null,
+  }) => {
+    const elementText = text ? String(text).slice(0, 80) : '(section)';
+    const element = text ? `"${String(text).slice(0, 50)}"` : '(section)';
+    if (!comparable || deltaPx === null || deltaPx === undefined || !Number.isFinite(Number(deltaPx))) {
+      missingMeasurements.push({
+        element,
+        tag,
+        text: text ? String(text).slice(0, 80) : null,
+        property,
+        expected,
+        actual,
+        reason: missingReason || 'measurement_missing',
+      });
+      return;
+    }
+    const delta = roundPx(deltaPx);
+    const pass = delta <= layoutTol;
+    const row = {
+      viewport: refVp.name,
+      text: elementText,
+      tag,
+      property,
+      expected,
+      actual,
+      deviation: deviation || `${delta}px`,
+      pass,
+      code: pass ? null : 'reference_geometry_mismatch',
+      layout: true,
+      tolerancePx: layoutTol,
+      deltaPx: delta,
+    };
+    attributeRows.push(row);
+    layoutMeasurements.push({
+      viewport: refVp.name,
+      element,
+      tag,
+      text: elementText,
+      property,
+      expected,
+      actual,
+      deltaPx: delta,
+      tolerancePx: layoutTol,
+      pass,
+    });
+    if (!pass) {
+      const label = property === 'sectionHeight'
+        ? 'Section height'
+        : property === 'sectionWidth'
+          ? 'Section width'
+          : property;
+      const message = text
+        ? `${element} ${property}: expected ${expected}, got ${actual} (layout diff ${delta}px > ${layoutTol}px cap).`
+        : `${label}: expected ${expected}, got ${actual} (layout diff ${delta}px > ${layoutTol}px cap).`;
+      issues.push({
+        code: 'reference_geometry_mismatch',
+        category: 'fidelity',
+        message,
+        text: elementText,
+        tag,
+        property,
+        expected,
+        actual,
+        deviation: deviation || `${delta}px`,
+        deltaPx: delta,
+        tolerancePx: layoutTol,
+        layout: true,
+      });
+    }
+  };
+  const recordNumericLayout = ({ text, tag, property, expected, actual, missingReason = 'measurement_missing' }) => {
+    const e = Number(expected);
+    const a = Number(actual);
+    if (!Number.isFinite(e) || !Number.isFinite(a)) {
+      recordLayout({
+        text,
+        tag,
+        property,
+        expected: Number.isFinite(e) ? `${roundPx(e)}px` : null,
+        actual: Number.isFinite(a) ? `${roundPx(a)}px` : null,
+        comparable: false,
+        missingReason,
+      });
+      return;
+    }
+    const signed = roundPx(a - e);
+    recordLayout({
+      text,
+      tag,
+      property,
+      expected: `${roundPx(e)}px`,
+      actual: `${roundPx(a)}px`,
+      deltaPx: Math.abs(a - e),
+      deviation: `${signed > 0 ? '+' : ''}${signed}px`,
+    });
+  };
   for (const ref of refTypography) {
     if (!['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'a', 'button'].includes(ref.tag)) continue;
     const key = normKey(ref.text);
@@ -211,41 +370,98 @@ function compareWithReference({ refVp, refSection, details, localProbe, config }
         });
       }
     }
+    // Layout within the 2px cap: position, size and spacing (relative to root).
+    const refRect = ref.rect;
+    const localRect = local.rect;
+    if (!refRect || !localRect) {
+      recordLayout({
+        text: ref.text,
+        tag: ref.tag,
+        property: 'rect',
+        expected: refRect || null,
+        actual: localRect || null,
+        comparable: false,
+        missingReason: 'rect_missing',
+      });
+    } else {
+      const refRootX = Number(refSection.rect?.x);
+      const refRootY = Number(refSection.rect?.y);
+      const localRootX = Number(localProbe.root?.rect?.x);
+      const localRootY = Number(localProbe.root?.rect?.y);
+      recordNumericLayout({
+        text: ref.text,
+        tag: ref.tag,
+        property: 'positionX',
+        expected: Number.isFinite(refRootX) && Number.isFinite(Number(refRect.x)) ? Number(refRect.x) - refRootX : NaN,
+        actual: Number.isFinite(localRootX) && Number.isFinite(Number(localRect.x)) ? Number(localRect.x) - localRootX : NaN,
+      });
+      recordNumericLayout({
+        text: ref.text,
+        tag: ref.tag,
+        property: 'positionY',
+        expected: Number.isFinite(refRootY) && Number.isFinite(Number(refRect.y)) ? Number(refRect.y) - refRootY : NaN,
+        actual: Number.isFinite(localRootY) && Number.isFinite(Number(localRect.y)) ? Number(localRect.y) - localRootY : NaN,
+      });
+      recordNumericLayout({ text: ref.text, tag: ref.tag, property: 'width', expected: refRect.width, actual: localRect.width });
+      recordNumericLayout({ text: ref.text, tag: ref.tag, property: 'height', expected: refRect.height, actual: localRect.height });
+    }
+    for (const field of ['marginTop', 'marginBottom', 'padding', 'gap']) {
+      const expectedValue = ref[field];
+      if (expectedValue === undefined || expectedValue === null || String(expectedValue).trim() === '') continue;
+      const actualValue = local[field];
+      if (actualValue === undefined || actualValue === null || String(actualValue).trim() === '') {
+        recordLayout({
+          text: ref.text,
+          tag: ref.tag,
+          property: field,
+          expected: expectedValue,
+          actual: actualValue ?? null,
+          comparable: false,
+          missingReason: 'spacing_missing',
+        });
+        continue;
+      }
+      const cmp = compareSpacingValue(expectedValue, actualValue);
+      if (!cmp.comparable) {
+        recordLayout({
+          text: ref.text,
+          tag: ref.tag,
+          property: field,
+          expected: String(expectedValue),
+          actual: String(actualValue),
+          comparable: false,
+          missingReason: cmp.reason || 'incomparable',
+        });
+      } else {
+        recordLayout({
+          text: ref.text,
+          tag: ref.tag,
+          property: field,
+          expected: String(expectedValue),
+          actual: String(actualValue),
+          deltaPx: cmp.deltaPx,
+          deviation: `${cmp.deltaPx}px`,
+        });
+      }
+    }
     comparisons.push({ text: ref.text.slice(0, 80), tag: ref.tag, matched: true, checks });
   }
+  const refWidth = Number(refSection.rect?.width);
+  const localWidth = Number(localProbe.root?.rect?.width);
   const refHeight = Number(refSection.rect?.height);
-  const localHeight = Number(localProbe.root.rect.height);
+  const localHeight = Number(localProbe.root?.rect?.height);
+  recordNumericLayout({ tag: 'section', property: 'sectionWidth', expected: refWidth, actual: localWidth });
+  recordNumericLayout({ tag: 'section', property: 'sectionHeight', expected: refHeight, actual: localHeight });
+  const sectionChecks = [];
+  if (Number.isFinite(refWidth) && Number.isFinite(localWidth)) {
+    const diff = Math.abs(refWidth - localWidth);
+    sectionChecks.push(makeCheck('sectionWidth', `${roundPx(refWidth)}px`, `${roundPx(localWidth)}px`, diff <= layoutTol, { diffPx: roundPx(diff), tolerancePx: layoutTol, layout: true }));
+  }
   if (Number.isFinite(refHeight) && Number.isFinite(localHeight)) {
     const diff = Math.abs(refHeight - localHeight);
-    const allowed = Math.max(geomTol, refHeight * 0.03);
-    const check = makeCheck('sectionHeight', `${refHeight}px`, `${localHeight}px`, diff <= allowed, {
-      diffPx: Math.round(diff * 100) / 100,
-      tolerancePx: Math.round(allowed * 100) / 100,
-    });
-    comparisons.push({ text: '(section)', tag: 'section', matched: true, checks: [check] });
-    attributeRows.push({
-      viewport: refVp.name,
-      text: '(section)',
-      tag: 'section',
-      property: 'sectionHeight',
-      expected: check.expected,
-      actual: check.actual,
-      deviation: check.deviation,
-      pass: check.pass,
-      code: check.pass ? null : 'reference_geometry_mismatch',
-    });
-    if (!check.pass) {
-      issues.push({
-        code: 'reference_geometry_mismatch',
-        category: 'fidelity',
-        message: `Section height: expected ~${refHeight}px, got ${localHeight}px (diff ${Math.round(diff * 100) / 100}px).`,
-        property: 'sectionHeight',
-        expected: check.expected,
-        actual: check.actual,
-        deviation: check.deviation,
-      });
-    }
+    sectionChecks.push(makeCheck('sectionHeight', `${roundPx(refHeight)}px`, `${roundPx(localHeight)}px`, diff <= layoutTol, { diffPx: roundPx(diff), tolerancePx: layoutTol, layout: true }));
   }
+  if (sectionChecks.length) comparisons.push({ text: '(section)', tag: 'section', matched: true, checks: sectionChecks });
   if (refSection.backgroundColor && refSection.backgroundColor !== 'rgba(0, 0, 0, 0)') {
     const refBg = colorKey(refSection.backgroundColor);
     const localBg = localProbe.root.backgroundColor ? colorKey(localProbe.root.backgroundColor) : null;
@@ -273,6 +489,7 @@ function compareWithReference({ refVp, refSection, details, localProbe, config }
       });
     }
   }
+  const layoutSummary = evaluateLayoutMeasurements(layoutMeasurements, layoutTol);
   return {
     viewport: refVp.name,
     refSectionIndex: refSection.index,
@@ -282,12 +499,22 @@ function compareWithReference({ refVp, refSection, details, localProbe, config }
     referenceTypographyCount: refTypography.length,
     comparisons,
     attributeRows,
+    layout: {
+      tolerancePx: layoutTol,
+      capPx: LAYOUT_TOLERANCE_CAP_PX,
+      measurements: layoutMeasurements,
+      missingMeasurements,
+      measuredCount: layoutSummary.measuredCount,
+      maxDeltaPx: layoutSummary.maxDeltaPx,
+      failures: layoutSummary.failures,
+      contentMissing: warnings.some((w) => w.code === 'reference_text_missing'),
+    },
     issues,
     warnings,
   };
 }
 
-function comparePixels({ refDir, refVp, refSection, liveShotFile, outDir, viewportName, threshold }) {
+function comparePixels({ refDir, refVp, refSection, liveShotFile, outDir, viewportName, threshold, layoutTolerancePx = LAYOUT_TOLERANCE_CAP_PX }) {
   const shot = refSection?.screenshot;
   if (!shot || !shot.relativePath) {
     return { blocker: { code: 'baseline_image_missing', message: 'Reference section has no baseline screenshot to compare pixels against.' }, pixel: null };
@@ -313,7 +540,7 @@ function comparePixels({ refDir, refVp, refSection, liveShotFile, outDir, viewpo
       pixel: null,
     };
   }
-  const diff = diffImages(expected, actual, { threshold, buildDiff: true });
+  const diff = diffImages(expected, actual, { threshold, buildDiff: true, maxShiftPx: layoutTolerancePx });
   const compareDir = path.join(outDir, 'compare');
   ensureDir(compareDir);
   const refCopy = path.join(compareDir, `${viewportName}-reference.png`);
@@ -513,6 +740,7 @@ export async function runQa(config, options) {
   const exceptions = normalizeExceptions(options.exceptions);
   const rawPixelThreshold = Number(options.pixelThreshold);
   const pixelThreshold = Number.isFinite(rawPixelThreshold) ? Math.max(0, rawPixelThreshold) : 0;
+  const layoutTolerancePx = resolveLayoutTolerancePx(config.qa?.tolerance);
 
   let interactionChecks = options.interactions || [];
   if (options.checksFile) {
@@ -620,6 +848,7 @@ export async function runQa(config, options) {
       let attributeRows = [];
       let fidelityStatus = 'NOT_VERIFIED';
       let pixelPerfect = false;
+      let layoutVerification = null;
       if (planVp.role === 'compare' && sectionFound && effectiveBaseline && refVp) {
         const resolved = resolveReferenceSection({ refDir, refVp, refSectionIndex, localProbe: probe });
         if (resolved.blocker) {
@@ -638,6 +867,7 @@ export async function runQa(config, options) {
               outDir,
               viewportName: vp.name,
               threshold: pixelThreshold,
+              layoutTolerancePx,
             });
             if (pixelResult.blocker) {
               fidelityBlockers.push(pixelResult.blocker);
@@ -649,47 +879,164 @@ export async function runQa(config, options) {
                 && absoluteDiffPixels === 0
                 && pixel.sizeMatch === true
                 && pixel.resized !== true;
-              attributeRows.push({
-                viewport: vp.name,
-                text: '(section image)',
-                tag: 'pixel',
-                property: 'pixelDiff',
-                expected: '0 px absolute (threshold 0, 100% exact)',
-                actual: `${absoluteDiffPixels} px absolute (${pixel.matchPercent}% exact); ${toleranceExceededPixels} px above tolerance (threshold ${pixel.threshold})`,
-                deviation: `${absoluteDiffPixels} px absolute`,
-                pass: pixelPerfect,
-                code: pixelPerfect ? null : 'pixel_diff',
-              });
-              if (!pixelPerfect) {
-                const sizeNote = pixel.sizeMatch ? '' : ` Reference image ${pixel.expectedSize.width}x${pixel.expectedSize.height}, live section ${pixel.actualSize.width}x${pixel.actualSize.height} (not resized).`;
-                fidelityIssues.push({
-                  code: 'pixel_diff',
-                  category: 'fidelity',
-                  message: `${absoluteDiffPixels} of ${pixel.totalPixels} pixel(s) differ by exact RGBA comparison (threshold 0; ${pixel.matchPercent}% exact match); ${toleranceExceededPixels} pixel(s) above tolerance ${pixel.threshold}.${sizeNote}`,
+              if (pixelPerfect) {
+                attributeRows.push({
+                  viewport: vp.name,
+                  text: '(section image)',
+                  tag: 'pixel',
                   property: 'pixelDiff',
-                  expected: '0 px absolute',
-                  actual: `${absoluteDiffPixels} px absolute`,
+                  expected: '0 px absolute (threshold 0, 100% exact)',
+                  actual: `${absoluteDiffPixels} px absolute (${pixel.matchPercent}% exact); ${toleranceExceededPixels} px above tolerance (threshold ${pixel.threshold})`,
                   deviation: `${absoluteDiffPixels} px absolute`,
-                  pixel: {
-                    absoluteDiffPixels,
-                    toleranceExceededPixels,
-                    toleranceDiffPixels: toleranceExceededPixels,
-                    diffPixels: absoluteDiffPixels,
-                    nonOverlapPixels: pixel.nonOverlapPixels,
-                    totalPixels: pixel.totalPixels,
-                    matchPercent: pixel.matchPercent,
-                    sizeMatch: pixel.sizeMatch,
-                    threshold: pixel.threshold,
-                  },
+                  pass: true,
+                  code: null,
                 });
+              } else {
+                const pixelLayout = pixel.layoutAnalysis || null;
+                const pixelLayoutOnly = pixelLayout?.applicable === true && pixelLayout.layoutOnly === true;
+                const refLayout = referenceComparison?.layout || null;
+                const measurements = refLayout?.measurements || [];
+                const missing = refLayout?.missingMeasurements || [];
+                const measured = evaluateLayoutMeasurements(measurements, layoutTolerancePx);
+                const geometryFailures = refLayout?.failures || [];
+                const nonLayoutIssues = fidelityIssues.filter((issue) => issue.code !== 'reference_geometry_mismatch');
+                const contentMissing = refLayout?.contentMissing === true;
+                const maxDeltaPx = measured.maxDeltaPx;
+                const measurementsComplete = measurements.length > 0
+                  && missing.length === 0
+                  && measured.measuredCount === measurements.length
+                  && geometryFailures.length === 0;
+                const nonLayoutOk = nonLayoutIssues.length === 0 && !contentMissing;
+                const withinTolerance = pixelLayoutOnly
+                  && pixelLayout?.sizeWithinTolerance !== false
+                  && measurementsComplete
+                  && maxDeltaPx !== null
+                  && maxDeltaPx <= layoutTolerancePx
+                  && nonLayoutOk;
+                if (withinTolerance) {
+                  layoutVerification = {
+                    verified: true,
+                    status: 'PASS',
+                    withinTolerance: true,
+                    onlyLayout: true,
+                    tolerancePx: layoutTolerancePx,
+                    capPx: LAYOUT_TOLERANCE_CAP_PX,
+                    maxDeltaPx,
+                    measuredCount: measured.measuredCount,
+                    missingMeasurements: [],
+                    failures: [],
+                    pixelLayoutOnly: true,
+                    sizeWithinTolerance: true,
+                    nonLayoutIssueCount: 0,
+                  };
+                  attributeRows.push({
+                    viewport: vp.name,
+                    text: '(section image)',
+                    tag: 'pixel',
+                    property: 'pixelDiff',
+                    expected: '0 px absolute (threshold 0, 100% exact)',
+                    actual: `${absoluteDiffPixels} px absolute (${pixel.matchPercent}% exact); layout-only shift verified <= ${layoutTolerancePx}px (max measured delta ${maxDeltaPx}px); ${toleranceExceededPixels} px above --pixel-threshold ${pixel.threshold}`,
+                    deviation: `${absoluteDiffPixels} px absolute (layout-only <= ${maxDeltaPx}px)`,
+                    pass: true,
+                    code: null,
+                    withinTolerance: true,
+                    layout: true,
+                  });
+                } else {
+                  const measurementsMissing = pixelLayoutOnly
+                    && (measurements.length === 0 || missing.length > 0 || maxDeltaPx === null)
+                    && geometryFailures.length === 0
+                    && nonLayoutOk;
+                  const layoutReason = measurementsMissing
+                    ? 'layout_measurement_missing'
+                    : !pixelLayoutOnly
+                      ? (pixelLayout?.reason || 'unexplained_difference')
+                      : (geometryFailures.length > 0 || (maxDeltaPx !== null && maxDeltaPx > layoutTolerancePx))
+                        ? 'layout_delta_exceeds_tolerance'
+                        : !nonLayoutOk
+                          ? 'non_layout_difference'
+                          : 'layout_unverified';
+                  layoutVerification = {
+                    verified: false,
+                    status: measurementsMissing ? 'NOT_VERIFIED' : 'FAIL',
+                    withinTolerance: false,
+                    onlyLayout: pixelLayoutOnly,
+                    tolerancePx: layoutTolerancePx,
+                    capPx: LAYOUT_TOLERANCE_CAP_PX,
+                    maxDeltaPx,
+                    measuredCount: measured.measuredCount,
+                    missingMeasurements: missing,
+                    failures: geometryFailures,
+                    pixelLayoutOnly,
+                    sizeWithinTolerance: pixelLayout?.sizeWithinTolerance !== false,
+                    nonLayoutIssueCount: nonLayoutIssues.length,
+                    reason: layoutReason,
+                  };
+                  if (measurementsMissing) {
+                    fidelityBlockers.push({
+                      code: 'layout_measurement_missing',
+                      message: `Pixel differences look like a <=${layoutTolerancePx}px layout shift, but layout position/size/spacing measurements are missing or incomplete; layout tolerance cannot be verified.`,
+                    });
+                    attributeRows.push({
+                      viewport: vp.name,
+                      text: '(section image)',
+                      tag: 'pixel',
+                      property: 'pixelDiff',
+                      expected: '0 px absolute (threshold 0, 100% exact)',
+                      actual: `${absoluteDiffPixels} px absolute (${pixel.matchPercent}% exact); layout-only shift detected but layout measurements are missing/incomplete`,
+                      deviation: `${absoluteDiffPixels} px absolute (layout measurement missing)`,
+                      pass: false,
+                      code: null,
+                      layout: true,
+                    });
+                  } else {
+                    const sizeNote = pixel.sizeMatch ? '' : ` Reference image ${pixel.expectedSize.width}x${pixel.expectedSize.height}, live section ${pixel.actualSize.width}x${pixel.actualSize.height} (not resized).`;
+                    attributeRows.push({
+                      viewport: vp.name,
+                      text: '(section image)',
+                      tag: 'pixel',
+                      property: 'pixelDiff',
+                      expected: '0 px absolute (threshold 0, 100% exact)',
+                      actual: `${absoluteDiffPixels} px absolute (${pixel.matchPercent}% exact); ${toleranceExceededPixels} px above tolerance (threshold ${pixel.threshold}); layout tolerance not verified (${layoutReason})`,
+                      deviation: `${absoluteDiffPixels} px absolute`,
+                      pass: false,
+                      code: 'pixel_diff',
+                      layout: pixelLayoutOnly,
+                    });
+                    fidelityIssues.push({
+                      code: 'pixel_diff',
+                      category: 'fidelity',
+                      message: `${absoluteDiffPixels} of ${pixel.totalPixels} pixel(s) differ by exact RGBA comparison (threshold 0; ${pixel.matchPercent}% exact match); ${toleranceExceededPixels} pixel(s) above tolerance ${pixel.threshold}. Layout tolerance not granted (${layoutReason}).${sizeNote}`,
+                      property: 'pixelDiff',
+                      expected: '0 px absolute',
+                      actual: `${absoluteDiffPixels} px absolute`,
+                      deviation: `${absoluteDiffPixels} px absolute`,
+                      pixel: {
+                        absoluteDiffPixels,
+                        toleranceExceededPixels,
+                        toleranceDiffPixels: toleranceExceededPixels,
+                        diffPixels: absoluteDiffPixels,
+                        nonOverlapPixels: pixel.nonOverlapPixels,
+                        totalPixels: pixel.totalPixels,
+                        matchPercent: pixel.matchPercent,
+                        sizeMatch: pixel.sizeMatch,
+                        threshold: pixel.threshold,
+                        layoutOnly: pixelLayoutOnly,
+                        layoutReason,
+                      },
+                    });
+                  }
+                }
               }
             }
           } else {
             fidelityBlockers.push({ code: 'live_section_screenshot_missing', message: 'Live section screenshot could not be captured for pixel comparison.' });
           }
           if (!fidelityBlockers.length && pixel) {
-            const hasIssues = fidelityIssues.length > 0;
-            fidelityStatus = hasIssues ? 'DIFF' : (pixelPerfect ? 'MATCH' : 'NOT_VERIFIED');
+            if (fidelityIssues.length) fidelityStatus = 'DIFF';
+            else if (pixelPerfect) fidelityStatus = 'MATCH';
+            else if (layoutVerification?.verified === true) fidelityStatus = 'WITHIN_TOLERANCE';
+            else fidelityStatus = 'NOT_VERIFIED';
           }
         }
       }
@@ -719,6 +1066,7 @@ export async function runQa(config, options) {
         fidelityStatus,
         pixel,
         pixelPerfect,
+        layout: layoutVerification,
         attributeRows,
         technicalStatus: sectionFound ? (technicalIssues.length ? 'FAIL' : 'PASS') : 'NOT_VERIFIED',
       });
@@ -743,6 +1091,7 @@ export async function runQa(config, options) {
       fidelityBlockers: vp.fidelityBlockers,
       pixelPerfect: vp.pixelPerfect,
       pixel: vp.pixel,
+      layout: vp.layout,
     })),
   });
   const verdictByName = new Map(verdict.viewports.map((vp) => [vp.name, vp]));
@@ -790,6 +1139,8 @@ export async function runQa(config, options) {
         status: v?.fidelityStatus || 'NOT_VERIFIED',
         pixel: vp.pixel,
         pixelPerfect: vp.pixelPerfect,
+        layout: vp.layout,
+        withinTolerance: v?.fidelityStatus === 'WITHIN_TOLERANCE',
         artifacts: vp.pixel?.artifacts || null,
         issues: v?.fidelityIssues || [],
         acceptedIssues,
@@ -814,6 +1165,8 @@ export async function runQa(config, options) {
     roleReason: v.roleReason,
     status: v.fidelity.status,
     pixel: v.fidelity.pixel,
+    layout: v.fidelity.layout,
+    withinTolerance: v.fidelity.withinTolerance,
     reference: v.reference ? {
       matched: true,
       refSectionIndex: v.reference.refSectionIndex,
@@ -838,6 +1191,7 @@ export async function runQa(config, options) {
     ok: verdict.ok,
     verified: verdict.verified,
     match100: verdict.match100,
+    withinTolerance: verdict.withinTolerance,
     statusLabel: verdict.statusLabel,
     url,
     selector,
@@ -855,6 +1209,9 @@ export async function runQa(config, options) {
       technical: verdict.technical,
       fidelity: verdict.fidelity,
       match100: verdict.match100,
+      withinTolerance: verdict.withinTolerance,
+      layoutTolerancePx,
+      layoutToleranceCapPx: LAYOUT_TOLERANCE_CAP_PX,
       issues: allIssues.length,
       warnings: allWarnings.length,
       blockers: verdict.blockers.length,
@@ -877,6 +1234,12 @@ export async function runQa(config, options) {
     fidelity: {
       status: verdict.fidelity,
       match100: verdict.match100,
+      withinTolerance: verdict.withinTolerance,
+      layoutTolerance: {
+        tolerancePx: layoutTolerancePx,
+        capPx: LAYOUT_TOLERANCE_CAP_PX,
+        appliesTo: ['position', 'size', 'spacing'],
+      },
       baselinePath: referencePath,
       sourceType: refBaseline?.source?.type || null,
       refSectionIndex,
@@ -901,10 +1264,12 @@ export function buildQaHtml(report, baseDir) {
   const summary = report.summary || {};
   const status = summary.status || (report.ok ? 'PASS' : 'FAIL');
   const match100 = report.match100 === true && status === 'PASS';
+  const withinTolerance = status === 'PASS_WITHIN_TOLERANCE' && match100 !== true;
   const rawStatusLabel = report.statusLabel || summary.statusLabel || QA_STATUS_LABEL[status] || '';
   const statusLabel = status === 'PASS' && !match100 ? 'ĐẠT' : rawStatusLabel;
   const badgeClass = (value) => {
     if (value === 'PASS' || value === 'MATCH') return 'PASS';
+    if (value === 'PASS_WITHIN_TOLERANCE' || value === 'WITHIN_TOLERANCE') return 'PASS_WITHIN_TOLERANCE';
     if (value === 'PASS_WITH_EXCEPTIONS') return 'PASS_WITH_EXCEPTIONS';
     if (value === 'FAIL' || value === 'DIFF') return 'FAIL';
     return 'NOT_VERIFIED';
@@ -918,7 +1283,9 @@ export function buildQaHtml(report, baseDir) {
     : `<tr><td colspan="${withCategory ? 4 : 3}">None</td></tr>`;
   const attributeRows = (rows) => rows.length
     ? rows.map((r) => {
-      const result = r.pass ? 'PASS' : (r.accepted ? `PASS_WITH_EXCEPTIONS (ngoại lệ: ${escapeHtml(r.exception?.reason || '')})` : 'FAIL');
+      const result = r.pass
+        ? (r.withinTolerance ? 'PASS_WITHIN_TOLERANCE (ĐẠT TRONG DUNG SAI)' : 'PASS')
+        : (r.accepted ? `PASS_WITH_EXCEPTIONS (ngoại lệ: ${escapeHtml(r.exception?.reason || '')})` : 'FAIL');
       return `<tr><td>${escapeHtml(r.viewport || '')}</td><td>${escapeHtml([r.tag, r.text].filter(Boolean).join(' '))}</td><td>${escapeHtml(r.property || '')}</td><td>${escapeHtml(r.expected ?? '')}</td><td>${escapeHtml(r.actual ?? '')}</td><td>${escapeHtml(r.deviation ?? '')}</td><td>${result}</td></tr>`;
     }).join('')
     : '<tr><td colspan="7">No attribute comparisons</td></tr>';
@@ -956,6 +1323,10 @@ export function buildQaHtml(report, baseDir) {
         return `<h4>Pixel comparison</h4><p>Absolute differing pixels (exact RGBA, threshold 0, includes non-overlap): <strong>${absoluteDiffPixels}</strong> / ${pixel.totalPixels} (${pixel.matchPercent}% exact match). Pixels above tolerance (--pixel-threshold ${pixel.threshold}): <strong>${toleranceText}</strong>. Reference ${pixel.expectedSize.width}x${pixel.expectedSize.height}, live ${pixel.actualSize.width}x${pixel.actualSize.height}; same size: <strong>${sameSize}</strong>; resized: <strong>no</strong>; identical: <strong>${pixel.identical ? 'yes' : 'no'}</strong>.</p>`;
       })()
       : '';
+    const layout = vp.fidelity?.layout || null;
+    const layoutBlock = layout
+      ? `<p>Layout tolerance: tolerance <strong>${escapeHtml(layout.tolerancePx ?? LAYOUT_TOLERANCE_CAP_PX)}px</strong> (cap ${LAYOUT_TOLERANCE_CAP_PX}px), max measured delta <strong>${escapeHtml(layout.maxDeltaPx ?? 'n/a')}px</strong>, only layout: <strong>${layout.onlyLayout === true ? 'yes' : 'no'}</strong>, pixel layout-only: <strong>${layout.pixelLayoutOnly === true ? 'yes' : 'no'}</strong>, verified: <strong>${layout.verified === true ? 'yes' : 'no'}</strong>${layout.reason ? ` (${escapeHtml(layout.reason)})` : ''}. ${layout.verified === true ? 'Result: ĐẠT TRONG DUNG SAI (not MATCH 100%).' : 'Layout tolerance not granted.'}</p>`
+      : '';
     const rows = vp.fidelity?.attributeTable || [];
     return `<section class="vp">
       <h2>${escapeHtml(vp.name)} — ${vp.width}x${vp.height} <span class="badge ${badgeClass(vp.role === 'compare' ? 'PASS' : 'NOT_VERIFIED')}">${escapeHtml(vp.role)}</span></h2>
@@ -967,6 +1338,7 @@ export function buildQaHtml(report, baseDir) {
         ${diffShot ? img(diffShot, 'Diff image (red = differing pixel, orange = size mismatch area)') : ''}
       </div>
       ${pixelBlock}
+      ${layoutBlock}
       ${refBlock}
       ${interactions}
       <h4>Attribute comparison (expected – actual – deviation)</h4>
@@ -985,7 +1357,7 @@ export function buildQaHtml(report, baseDir) {
  h1{font-size:22px} h2{font-size:18px;margin-top:28px;border-top:1px solid #ddd;padding-top:16px}
  .status,.badge{font-weight:700;padding:3px 8px;border-radius:6px;color:#fff;display:inline-block;font-size:12px}
  .status{font-size:14px;padding:4px 10px}
- .PASS{background:#1a7f37}.PASS_WITH_EXCEPTIONS{background:#0969da}.FAIL{background:#cf222e}.NOT_VERIFIED{background:#bf8700}
+ .PASS{background:#1a7f37}.PASS_WITHIN_TOLERANCE{background:#8250df}.PASS_WITH_EXCEPTIONS{background:#0969da}.FAIL{background:#cf222e}.NOT_VERIFIED{background:#bf8700}
  table{border-collapse:collapse;width:100%;margin:8px 0 16px;font-size:13px} th,td{border:1px solid #d0d7de;padding:6px 8px;text-align:left;vertical-align:top} th{background:#f6f8fa}
  .shots{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap} figure{margin:0;max-width:31%;min-width:240px} figure img{max-width:100%;border:1px solid #d0d7de}
  figcaption{font-size:12px;color:#57606a;margin-bottom:4px}
@@ -999,9 +1371,10 @@ export function buildQaHtml(report, baseDir) {
  Technical QA: <span class="badge ${badgeClass(summary.technical)}">${escapeHtml(summary.technical || '')}</span>
  Design fidelity: <span class="badge ${badgeClass(summary.fidelity)}">${escapeHtml(summary.fidelity || '')}</span>
  MATCH 100%: <span class="badge ${match100 ? 'PASS' : 'NOT_VERIFIED'}">${match100 ? 'YES' : 'NO'}</span>
+ Within tolerance (2px layout): <span class="badge ${withinTolerance ? 'PASS_WITHIN_TOLERANCE' : 'NOT_VERIFIED'}">${withinTolerance ? 'YES (ĐẠT TRONG DUNG SAI)' : 'NO'}</span>
  Issues: ${summary.issues ?? (report.issues || []).length} · Warnings: ${summary.warnings ?? (report.warnings || []).length} · Blockers: ${summary.blockers ?? blockers.length} · Accepted exceptions: ${summary.acceptedExceptions ?? accepted.length}
 </p>
-<p>MATCH 100% is reported only when technical QA passes, every required compare viewport was verified against a same-size baseline image, and the <strong>absolute</strong> differing pixel count (exact RGBA comparison at threshold 0, including non-overlapping area) is 0. --pixel-threshold and the “above tolerance” count are diagnostic only and never convert differing pixels into a match. Approved differences are reported as PASS_WITH_EXCEPTIONS, never 100%. Missing baseline, wrong viewport/image size or a missing section is NOT VERIFIED.</p>
+<p>MATCH 100% is reported only when technical QA passes, every required compare viewport was verified against a same-size baseline image, and the <strong>absolute</strong> differing pixel count (exact RGBA comparison at threshold 0, including non-overlapping area) is 0. <strong>ĐẠT TRONG DUNG SAI / PASS_WITHIN_TOLERANCE</strong> (never 100%) is reported only when technical QA passes and every difference is verified to be a layout-only position/size/spacing offset within the <strong>2 CSS px cap</strong> (pixel shifts verified without resizing; no color, font, image or content change; measurements complete). --pixel-threshold and the “above tolerance” count are diagnostic only and never grant layout tolerance. Approved differences are reported as PASS_WITH_EXCEPTIONS, never 100%. Missing baseline, wrong viewport/image size, missing measurements or a missing section is NOT VERIFIED.</p>
 ${blockers.length ? `<h2>Verification blockers (NOT VERIFIED)</h2><table><thead><tr><th>Viewport</th><th>Code</th><th>Message</th></tr></thead><tbody>${blockerRows(blockers)}</tbody></table>` : ''}
 ${acceptedTable}
 <h2>Attribute table (expected – actual – deviation)</h2>

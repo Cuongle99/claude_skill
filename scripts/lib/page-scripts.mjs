@@ -471,6 +471,10 @@ export function collectQaProbeData(args) {
       color: cs.color,
       backgroundColor: cs.backgroundColor,
       textAlign: cs.textAlign,
+      marginTop: cs.marginTop,
+      marginBottom: cs.marginBottom,
+      padding: cs.padding,
+      gap: cs.gap,
       rect: rectDoc(el),
       visible: true,
     });
