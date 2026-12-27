@@ -666,11 +666,21 @@ function selectorContainsClass(selector, cls) {
   return new RegExp(`\\.${escaped}(?![A-Za-z0-9_-])`, 'i').test(selector);
 }
 
-const INNER_DOM_TAIL = /(?:^|[\s>+~])(?:\.(?:slick|swiper|owl|manufacturer|name-manufacturer|product-miniature|aceno-product-card|block-carousel-)[A-Za-z0-9_-]*|(?:img|svg|path|circle|rect|line|polygon|polyline)(?![A-Za-z0-9_-])|::(?:before|after))/i;
+const INNER_DOM_TAIL = /(?:^|[\s>+~])(?:\.(?:slick|swiper|owl|manufacturer|name-manufacturer|product-miniature|block-carousel-)[A-Za-z0-9_-]*|(?:img|svg|path|circle|rect|line|polygon|polyline)(?![A-Za-z0-9_-])|::(?:before|after))/i;
 
-function isInnerDomDescendant(selector, cls) {
+function buildInnerDomTail(extraClasses = []) {
+  const clean = (Array.isArray(extraClasses) ? extraClasses : [])
+    .map((c) => String(c || '').trim().replace(/^\./, ''))
+    .filter((c) => /^[A-Za-z][A-Za-z0-9_-]*$/.test(c));
+  if (!clean.length) return INNER_DOM_TAIL;
+  const escaped = clean.map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  return new RegExp(`(?:^|[\\s>+~])(?:\\.(?:slick|swiper|owl|manufacturer|name-manufacturer|product-miniature|block-carousel-|${escaped})[A-Za-z0-9_-]*|(?:img|svg|path|circle|rect|line|polygon|polyline)(?![A-Za-z0-9_-])|::(?:before|after))`, 'i');
+}
+
+function isInnerDomDescendant(selector, cls, extraClasses = []) {
   const parts = String(selector || '').split(',').map((p) => p.trim()).filter(Boolean);
   if (!parts.length) return false;
+  const tailRe = buildInnerDomTail(extraClasses);
   const escaped = String(cls).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const classRe = new RegExp(`\\.${escaped}(?![A-Za-z0-9_-])`, 'i');
   return parts.every((part) => {
@@ -679,7 +689,7 @@ function isInnerDomDescendant(selector, cls) {
     const after = part.slice(match.index + match[0].length);
     const comb = /[\s>+~]/.exec(after);
     if (!comb) return false;
-    return INNER_DOM_TAIL.test(after.slice(comb.index));
+    return tailRe.test(after.slice(comb.index));
   });
 }
 
@@ -1031,19 +1041,17 @@ export function runScssAudit(config, runId, options = {}) {
         ...base,
         state: 'pass',
         code: 'no_matching_control',
-        message: `No matching control in ${schemaType} schema for "${decl.property}".`,
         styleGap: gapRef,
         schemaType,
         matchedControls: [],
       });
       continue;
     }
-    if (isInnerDomDescendant(decl.selector, gap.class)) {
+    if (isInnerDomDescendant(decl.selector, gap.class, config.scssAudit?.innerDomClasses)) {
       declarationResults.push({
         ...base,
         state: 'pass',
         code: 'inner_dom_selector',
-        message: `Selector "${decl.selector}" targets inner/module DOM inside .${gap.class}; container-level ${schemaType} control(s) (${matchedControls.join(', ')}) do not apply directly.`,
         styleGap: gapRef,
         schemaType,
         matchedControls,

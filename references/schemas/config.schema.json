@@ -76,6 +76,11 @@
       "type": "object",
       "properties": {
         "viewports": { "type": "object" },
+        "ignoreLinkSelectors": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Per-theme CSS selectors for known module-internal links (e.g. wishlist/quick-view/currency/language triggers) downgraded from bad_link error to warning."
+        },
         "tolerance": {
           "type": "object",
           "description": "Layout tolerance is capped at 2 CSS px for position, size and spacing (layoutPx/geometryPx values above 2 are clamped to 2).",
@@ -84,6 +89,16 @@
             "geometryPx": { "type": "number", "minimum": 0, "maximum": 2, "default": 2 },
             "fontSizePx": { "type": "number", "minimum": 0, "default": 1 }
           }
+        }
+      }
+    },
+    "scssAudit": {
+      "type": "object",
+      "properties": {
+        "innerDomClasses": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Per-theme inner/card class names or prefixes inside a styleGap container where widget/section container controls do not apply."
         }
       }
     },

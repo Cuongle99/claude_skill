@@ -6,7 +6,7 @@ argument-hint: "[detect | init | doctor]"
 
 # Project setup and doctor
 
-> **Plugin root (`$CLAUDE_PLUGIN_ROOT`)**: every `${CLAUDE_PLUGIN_ROOT}` path and command in this skill means this plugin's root folder — the folder that contains `scripts/leo.mjs`, `references/` and `skills/`. Claude Code sets that variable automatically. In Codex, Antigravity or another agent, set it once before running commands here: `CLAUDE_PLUGIN_ROOT="$(cd "$(dirname "<absolute path to this SKILL.md>")/../.." && pwd)"` (skills live at `<root>/skills/<name>/SKILL.md`; PowerShell: `$env:CLAUDE_PLUGIN_ROOT = (Resolve-Path "<absolute path to this SKILL.md>/../..").Path`).
+> **Plugin root (`$CLAUDE_PLUGIN_ROOT`)**: folder containing `scripts/leo.mjs` (set once if unset).
 
 Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` first — only if its content is not already in your context (re-read only after `/compact` or a summary reset). Setup writes only the project config file `.leo-ui-kit.json`; it never modifies the shop database, theme, modules or profiles.
 

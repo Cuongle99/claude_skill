@@ -12,7 +12,7 @@
  * Estimates use chars/4 (markdown prose mixes English, Vietnamese and code).
  *
  * Usage:
- *   node stage-budget.mjs [--ref a764a94] [--json]
+ *   node stage-budget.mjs [--ref a764a94] [--json] [--check-budget <maxTokens>]
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -117,6 +117,12 @@ function main() {
   const refIndex = args.indexOf('--ref');
   const ref = refIndex >= 0 ? args[refIndex + 1] : 'a764a94';
   const asJson = args.includes('--json');
+  const checkIndex = args.indexOf('--check-budget');
+  const maxBudget = checkIndex >= 0 ? Number(args[checkIndex + 1]) : null;
+  if (checkIndex >= 0 && (!Number.isFinite(maxBudget) || maxBudget <= 0)) {
+    console.error('Invalid --check-budget value; expected a positive integer token cap.');
+    process.exit(1);
+  }
 
   const rows = [];
   const totals = { now: 0, ref: 0 };
@@ -211,6 +217,10 @@ function main() {
   }
   lines.push('');
   console.log(lines.join('\n'));
+  if (maxBudget !== null && totals.now > maxBudget) {
+    console.error(`BUDGET EXCEEDED: base demo path ${fmt(totals.now)} > cap ${fmt(maxBudget)} tokens (+${fmt(totals.now - maxBudget)}).`);
+    process.exit(1);
+  }
 }
 
 main();

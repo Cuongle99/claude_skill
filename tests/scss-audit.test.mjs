@@ -384,7 +384,16 @@ test('CLI scss audit --run prints the report and uses exit code 2 on FAIL, 0 on 
     assert.equal(ok.status, 0, ok.stderr || ok.stdout);
     const okJson = JSON.parse(ok.stdout);
     assert.equal(okJson.report.ok, true);
-    assert.equal(okJson.report.declarations[0].code, 'no_matching_control');
+    assert.equal(okJson.report.declarations, undefined, 'default --json output should omit full declarations[]');
+    assert.equal(okJson.report.summary.pass, 1);
+    assert.ok(okJson.report.reportPath);
+
+    const okFull = spawnSync(process.execPath, [cli, 'scss', 'audit', '--run', project.runId, '--config', project.configPath, '--json', '--full'], {
+      cwd: project.dir,
+      encoding: 'utf8',
+    });
+    assert.equal(okFull.status, 0, okFull.stderr || okFull.stdout);
+    assert.equal(JSON.parse(okFull.stdout).report.declarations[0].code, 'no_matching_control');
 
     project.writeCss('themes/demo_theme/assets/profiles/profile123.css', '.hero-heading { font-size: 20px; }\n');
     const fail = spawnSync(process.execPath, [cli, 'scss', 'audit', '--run', project.runId, '--config', project.configPath], {
@@ -525,7 +534,52 @@ test('inner/module descendant selectors pass as inner_dom_selector while direct/
     const report = runScssAudit(carouselProject.config, carouselProject.runId);
     assert.equal(report.ok, true, JSON.stringify(report.declarations));
     assert.equal(report.declarations[0].code, 'inner_dom_selector');
+    assert.equal(report.declarations[0].message, undefined, 'pass declarations should omit verbose message to shrink scss-audit.json');
   } finally {
     carouselProject.cleanup();
+  }
+});
+
+test('custom theme innerDomClasses are configured per-project, not hardcoded in the plugin', () => {
+  const project = makeProject({
+    schema: {
+      schema: {
+        ...headingSchema().schema,
+        section: {
+          registered: true,
+          controls: { css_classes: { name: 'css_classes', type: 'text' }, padding: { name: 'padding', type: 'dimensions' } },
+          controlKeys: ['css_classes', 'padding'],
+        },
+      },
+    },
+    styleGaps: [{
+      class: 'hero-section-gap',
+      target: 'hero-section',
+      properties: ['padding-top'],
+      reason: 'Theme card inner element padding',
+      controlsChecked: ['css_classes'],
+    }],
+  });
+  try {
+    ensureScssBaseline(project.config, project.runId);
+    project.writeCss('themes/demo_theme/assets/profiles/profile123.css', '.hero-section-gap .custom-theme-card { padding-top: 8px; }\n');
+    const strict = runScssAudit(project.config, project.runId);
+    assert.equal(strict.ok, false);
+    assert.equal(strict.declarations[0].code, 'control_available');
+
+    // Theme opts into its own card class in .leo-ui-kit.json.
+    project.config.scssAudit = { innerDomClasses: ['custom-theme-card'] };
+    const optedIn = runScssAudit(project.config, project.runId);
+    assert.equal(optedIn.ok, true, JSON.stringify(optedIn.declarations));
+    assert.equal(optedIn.declarations[0].code, 'inner_dom_selector');
+
+    // Verify old theme-specific aceno-product-card is no longer hardcoded.
+    project.config.scssAudit = undefined;
+    project.writeCss('themes/demo_theme/assets/profiles/profile123.css', '.hero-section-gap .aceno-product-card { padding-top: 8px; }\n');
+    const noHardcode = runScssAudit(project.config, project.runId);
+    assert.equal(noHardcode.ok, false);
+    assert.equal(noHardcode.declarations[0].code, 'control_available');
+  } finally {
+    project.cleanup();
   }
 });

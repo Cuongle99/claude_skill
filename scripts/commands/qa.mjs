@@ -203,6 +203,30 @@ export async function qaCommand(positionals, flags, context) {
     if (flagValue(flags, 'html')) {
       writeText(path.resolve(process.cwd(), flagValue(flags, 'html')), buildQaHtml(report, path.dirname(absolute)));
     }
+    const section = String(flagValue(flags, 'section', '') || '').trim().toLowerCase();
+    if (section) {
+      const slices = {
+        summary: { summary: report.summary, verified: report.verified, mode: report.mode, match100: report.match100, withinTolerance: report.withinTolerance },
+        issues: report.issues || [],
+        blockers: report.fidelity?.blockers || [],
+        warnings: report.warnings || [],
+        exceptions: report.fidelity?.acceptedExceptions || [],
+      };
+      if (!(section in slices)) {
+        throw new Error(`Invalid --section "${section}". Use: summary | issues | blockers | warnings | exceptions.`);
+      }
+      if (context.json) console.log(JSON.stringify(slices[section], null, 2));
+      else {
+        const value = slices[section];
+        if (Array.isArray(value)) {
+          console.log(`${section}: ${value.length} item(s)`);
+          for (const item of value) console.log(`  [${item.viewport || '-'}] ${item.code || ''}: ${item.message || JSON.stringify(item)}${itemDetailText(item)}`);
+        } else {
+          console.log(JSON.stringify(value, null, 2));
+        }
+      }
+      return reportExitCode(report);
+    }
     if (context.json) console.log(JSON.stringify(report, null, 2));
     else {
       const summary = report.summary || {};

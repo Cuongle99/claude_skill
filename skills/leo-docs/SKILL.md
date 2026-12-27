@@ -6,7 +6,7 @@ argument-hint: "[sync <change> | audit | regen]"
 
 # Documentation sync and audit
 
-> **Plugin root (`$CLAUDE_PLUGIN_ROOT`)**: every `${CLAUDE_PLUGIN_ROOT}` path and command in this skill means this plugin's root folder — the folder that contains `scripts/leo.mjs`, `references/` and `skills/`. Claude Code sets that variable automatically. In Codex, Antigravity or another agent, set it once before running commands here: `CLAUDE_PLUGIN_ROOT="$(cd "$(dirname "<absolute path to this SKILL.md>")/../.." && pwd)"` (skills live at `<root>/skills/<name>/SKILL.md`; PowerShell: `$env:CLAUDE_PLUGIN_ROOT = (Resolve-Path "<absolute path to this SKILL.md>/../..").Path`).
+> **Plugin root (`$CLAUDE_PLUGIN_ROOT`)**: folder containing `scripts/leo.mjs` (set once if unset).
 
 Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` only if its content is not already in your context (re-read only after `/compact` or a summary reset) and the project docs map (`config.docsDir`; in this repo `docs/ai-theme/README.md`). Project docs are the business source of truth for this repo; plugin skill/reference files describe the toolkit itself.
 
