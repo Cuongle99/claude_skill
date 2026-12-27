@@ -5,7 +5,8 @@ import {
   defaultManifestPath,
   downloadAsset,
   loadMediaManifest,
-  publishManifestViaBrowser,
+  planManifestPublish,
+  publishManifest,
   saveMediaManifest,
   stageLocalFile,
   upsertManifestEntry,
@@ -63,6 +64,7 @@ export async function mediaCommand(positionals, flags, context) {
           localPath: result.localPath,
           filename: result.filename,
           bytes: result.bytes,
+          sha256: result.sha256,
           contentType: result.contentType,
           width: result.width,
           height: result.height,
@@ -86,6 +88,7 @@ export async function mediaCommand(positionals, flags, context) {
         localPath: staged.localPath,
         filename: staged.filename,
         bytes: staged.bytes,
+        sha256: staged.sha256,
         contentType: staged.contentType,
         width: staged.width,
         height: staged.height,
@@ -141,39 +144,76 @@ export async function mediaCommand(positionals, flags, context) {
   }
 
   if (action === 'publish') {
-    if (!flagValue(flags, 'manifest')) throw new Error('media publish requires --manifest <file> [--apply].');
+    if (!flagValue(flags, 'manifest')) throw new Error('media publish requires --manifest <file> [--apply] [--mode auto|shopify-cli|shopify-admin-api|browser] [--store <domain>] [--force] [--no-cache].');
     const manifest = loadMediaManifest(manifestPath);
-    const pending = manifest.entries.filter((e) => e.status !== 'published' && e.localPath);
-    if (!isFlagOn(flags, 'apply')) {
-      const output = {
-        action: 'media.publish',
-        dryRun: true,
-        adminUrl: config.media?.adminUrl || null,
-        pending: pending.map((e) => ({ id: e.id, filename: e.filename, localPath: e.localPath, bytes: e.bytes })),
-        note: 'Uploading to Shopify Files is an outward-facing action. Show this list to the user and re-run with --apply after explicit confirmation.',
-      };
-      if (context.json) console.log(JSON.stringify(output, null, 2));
-      else {
-        console.log('DRY RUN — nothing uploaded.');
-        console.log(`Destination: ${output.adminUrl}`);
-        for (const item of output.pending) console.log(`  ${item.id} ${item.filename} (${item.bytes} bytes) ${item.localPath}`);
-        console.log(output.note);
-      }
-      return 0;
-    }
-    const result = await publishManifestViaBrowser(config, manifest, manifestPath, {
+    const publishOptions = {
+      mode: flagValue(flags, 'mode') || null,
+      storeDomain: flagValue(flags, 'store') || null,
+      force: isFlagOn(flags, 'force'),
+      noCache: isFlagOn(flags, 'no-cache'),
       attachPort: flagValue(flags, 'attach-port'),
       timeoutMs: flagValue(flags, 'timeout') ? Number(flagValue(flags, 'timeout')) * 1000 : undefined,
       uploadWaitMs: flagValue(flags, 'upload-wait') ? Number(flagValue(flags, 'upload-wait')) * 1000 : undefined,
       keepOpen: isFlagOn(flags, 'keep-open'),
       log: context.json ? null : (message) => console.log(message),
-    });
+    };
+    if (!isFlagOn(flags, 'apply')) {
+      const plan = planManifestPublish(config, manifest, publishOptions);
+      const output = {
+        action: 'media.publish',
+        dryRun: true,
+        uploadMode: plan.uploadMode,
+        storeDomain: plan.storeDomain,
+        duplicateResolutionMode: plan.duplicateResolutionMode,
+        useCache: plan.useCache,
+        adminUrl: config.media?.adminUrl || null,
+        pending: plan.planned.map((item) => ({
+          id: item.id,
+          filename: item.filename,
+          localPath: item.localPath,
+          bytes: item.bytes,
+          sha256: item.sha256,
+          cacheHit: item.cacheHit,
+          cachedUrl: item.cachedUrl,
+          warnings: item.warnings,
+        })),
+        note: 'Uploading to Shopify Files is an outward-facing action. Show this list to the user and re-run with --apply after explicit confirmation.',
+      };
+      if (context.json) console.log(JSON.stringify(output, null, 2));
+      else {
+        console.log('DRY RUN — nothing uploaded.');
+        console.log(`Mode: ${output.uploadMode} | Store: ${output.storeDomain || '(unset)'} | Duplicate mode: ${output.duplicateResolutionMode}`);
+        if (output.adminUrl) console.log(`Destination: ${output.adminUrl}`);
+        for (const item of output.pending) {
+          const tag = item.cacheHit ? 'CACHE HIT (reuse)' : 'UPLOAD';
+          const warn = item.warnings.length ? ` [${item.warnings.join('; ')}]` : '';
+          console.log(`  [${tag}] ${item.id} ${item.filename} (${item.bytes} bytes) ${item.localPath}${warn}`);
+        }
+        console.log(output.note);
+      }
+      return 0;
+    }
+    let result;
+    try {
+      result = await publishManifest(config, manifest, manifestPath, publishOptions);
+    } catch (error) {
+      if (error?.code === 'shopify_auth_required') {
+        const output = { action: 'media.publish', dryRun: false, ok: false, error: error.message, code: error.code };
+        if (context.json) console.log(JSON.stringify(output, null, 2));
+        else console.log(`AUTH ERROR: ${error.message}`);
+        return 2;
+      }
+      throw error;
+    }
     const output = { action: 'media.publish', dryRun: false, manifestPath, ...result };
     if (context.json) console.log(JSON.stringify(output, null, 2));
     else {
-      console.log(`Uploaded/registered automatically: ${result.uploaded.length}`);
-      for (const item of result.uploaded) console.log(`  ${item.id} -> ${item.publicUrl}`);
-      if (result.pending.length) console.log(`Pending manual registration: ${result.pending.join(', ')}`);
+      console.log(`Mode: ${result.mode || 'unknown'}${result.storeDomain ? ` | Store: ${result.storeDomain}` : ''}`);
+      console.log(`Uploaded: ${(result.uploaded || []).length} | Reused from cache: ${(result.reused || []).length} | Failed: ${(result.failed || []).length}`);
+      for (const item of result.uploaded || []) console.log(`  [UPLOADED] ${item.id} -> ${item.publicUrl}`);
+      for (const item of result.reused || []) console.log(`  [REUSED] ${item.id} -> ${item.publicUrl}`);
+      for (const item of result.failed || []) console.log(`  [FAILED] ${item.id} (${item.stage}): ${item.error}`);
+      if (result.pending.length) console.log(`Pending: ${result.pending.join(', ')}`);
       for (const note of result.notes || []) console.log(`Note: ${note}`);
     }
     return result.pending.length ? 2 : 0;

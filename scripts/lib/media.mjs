@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig, workspacePaths } from './config.mjs';
 import { openBrowser } from './browser.mjs';
+import { planManifestPublish, publishManifestViaShopifyApi, resolveUploadMode } from './shopify-files.mjs';
 import { ensureDir, nowIso, pathExists, readJson, sha256, sleep, slugify, writeJson } from './util.mjs';
 
 const CONTENT_TYPE_EXT = {
@@ -138,6 +139,7 @@ export async function downloadAsset(url, stagingDir, filenameBase) {
     localPath,
     filename,
     bytes: buffer.length,
+    sha256: sha256(buffer),
     contentType: contentType || null,
     width: dims.width,
     height: dims.height,
@@ -160,6 +162,7 @@ export function stageLocalFile(filePath, stagingDir) {
     localPath,
     filename,
     bytes: stat.size,
+    sha256: sha256(buffer),
     contentType: isVideo ? 'video/*' : `image/${dims.format || path.extname(filename).replace('.', '') || 'unknown'}`,
     width: dims.width,
     height: dims.height,
@@ -243,11 +246,56 @@ export async function verifyPublicUrl(url) {
   }
 }
 
+const CDN_URL_RE = /https:\/\/cdn\.shopify\.com\/s\/files\/[^"'\s<>\\]+/gi;
+
+export function extractShopifyCdnUrls(html) {
+  const matches = String(html || '').match(CDN_URL_RE) || [];
+  return [...new Set(matches.map((u) => u.replace(/[),.;]+$/, '')))];
+}
+
+export function matchNewCdnUrlForFile(beforeUrls, afterUrls, filename) {
+  const before = new Set(beforeUrls || []);
+  const added = (afterUrls || []).filter((u) => !before.has(u));
+  if (!added.length) return null;
+  const ext = path.extname(filename || '');
+  const stem = path.basename(filename || '', ext).toLowerCase();
+  const fullLower = String(filename || '').toLowerCase();
+  if (!stem) return null;
+  const escapedStem = stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escapedExt = ext ? ext.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
+  // Match exact filename or Shopify APPEND_UUID suffix (`<stem>_<uuid>.<ext>`), avoiding shared-prefix collisions.
+  const exactRe = new RegExp(`/${escapedStem}(?:_[a-f0-9-]{8,})?${escapedExt}(?:\\?|$)`, 'i');
+  return added.find((url) => exactRe.test(url))
+    || added.find((url) => {
+      try {
+        return path.basename(new URL(url).pathname).toLowerCase() === fullLower;
+      } catch {
+        return false;
+      }
+    })
+    || null;
+}
+
+export async function publishManifest(config, manifest, manifestPath, options = {}) {
+  const mode = resolveUploadMode(config, options.mode, options.deps);
+  if (mode === 'browser') {
+    const result = await publishManifestViaBrowser(config, manifest, manifestPath, options);
+    return { mode: 'browser', reused: [], failed: [], ...result };
+  }
+  return publishManifestViaShopifyApi(config, manifest, manifestPath, {
+    ...options,
+    mode,
+    verifyUrl: options.verifyUrl || verifyPublicUrl,
+    saveManifest: options.saveManifest || saveMediaManifest,
+  });
+}
+
+export { planManifestPublish, resolveUploadMode };
+
 /**
- * Best-effort automation of Shopify Files upload using a persistent, headed browser profile.
+ * Fallback automation of Shopify Files upload using a persistent, headed browser profile.
+ * Prefer `shopify-cli` or `shopify-admin-api` modes whenever available.
  * The user must already be logged into the admin; the script never reads or stores cookies.
- * If the UI or login blocks automation, entries stay staged and the caller should use
- * `media register` after a manual upload.
  */
 export async function publishManifestViaBrowser(config, manifest, manifestPath, options = {}) {
   const pending = manifest.entries.filter((e) => e.status !== 'published' && e.localPath && pathExists(e.localPath));
@@ -289,6 +337,8 @@ export async function publishManifestViaBrowser(config, manifest, manifestPath, 
       notes.push('File input was not found in the admin page (login required, different Shopify UI, or blocked automation). Entries remain staged; upload manually and use media register.');
       return { uploaded, pending: pending.map((e) => e.id), notes };
     }
+    const beforeHtml = await browser.session.evaluate('document.documentElement.outerHTML').catch(() => '');
+    const beforeUrls = extractShopifyCdnUrls(beforeHtml);
     const { root } = await browser.session.send('DOM.getDocument', { depth: 1 });
     const { nodeId } = await browser.session.send('DOM.querySelector', { nodeId: root.nodeId, selector: 'input[type="file"]' });
     if (!nodeId) {
@@ -296,23 +346,26 @@ export async function publishManifestViaBrowser(config, manifest, manifestPath, 
       return { uploaded, pending: pending.map((e) => e.id), notes };
     }
     await browser.session.send('DOM.setFileInputFiles', { nodeId, files: pending.map((e) => e.localPath) });
-    notes.push(`Selected ${pending.length} file(s) in the admin file input. Waiting for uploads to finish; verify links in the admin before registering them.`);
-    await sleep(Number(options.uploadWaitMs || 15000));
-    // Best-effort URL discovery by looking for CDN URLs containing the local filename stem.
-    const html = await browser.session.evaluate('document.documentElement.outerHTML').catch(() => '');
-    for (const entry of pending) {
-      const stem = path.basename(entry.filename || '', path.extname(entry.filename || '')).slice(0, 24);
-      const regex = new RegExp(`https://[^"'\\s<>]*shopify[^"'\\s<>]*${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^"'\\s<>]*`, 'i');
-      const match = html.match(regex);
-      if (match) {
-        const verification = await verifyPublicUrl(match[0]);
+    notes.push(`Selected ${pending.length} file(s) in the admin file input. Polling for newly published CDN URLs…`);
+    const maxWait = Number(options.uploadWaitMs || 30000);
+    const pollDeadline = Date.now() + maxWait;
+    while (Date.now() < pollDeadline) {
+      await sleep(2500);
+      const afterHtml = await browser.session.evaluate('document.documentElement.outerHTML').catch(() => '');
+      const afterUrls = extractShopifyCdnUrls(afterHtml);
+      for (const entry of pending) {
+        if (entry.status === 'published') continue;
+        const candidate = matchNewCdnUrlForFile(beforeUrls, afterUrls, entry.filename);
+        if (!candidate) continue;
+        const verification = await verifyPublicUrl(candidate);
         if (verification.ok) {
-          entry.publicUrl = match[0];
+          entry.publicUrl = candidate;
           entry.status = 'published';
           entry.publishedAt = nowIso();
           uploaded.push({ id: entry.id, publicUrl: entry.publicUrl });
         }
       }
+      if (pending.every((e) => e.status === 'published')) break;
     }
     saveMediaManifest(manifestPath, manifest);
     const remaining = pending.filter((e) => e.status !== 'published').map((e) => e.id);

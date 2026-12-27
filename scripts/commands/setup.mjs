@@ -15,6 +15,7 @@ import {
   normalizeConfig,
 } from '../lib/config.mjs';
 import { runPhpBridge } from '../lib/php.mjs';
+import { findShopifyCli, resolveStoreDomain } from '../lib/shopify-files.mjs';
 import {
   ensureDir,
   flagValue,
@@ -46,6 +47,11 @@ function detectionReport(start, flags) {
   const browser = detectBrowserBinary(flagValue(flags, 'browser', null));
   const nodeMajor = Number(process.versions.node.split('.')[0]);
   const baseUrl = flagValue(flags, 'base-url', probe.shop?.url || null);
+  const media = {
+    storeDomain: flagValue(flags, 'shopify-store', null),
+    uploadMode: flagValue(flags, 'media-upload-mode', null),
+    adminUrl: flagValue(flags, 'media-admin-url', null),
+  };
   const tools = {
     php,
     node: process.execPath,
@@ -59,6 +65,7 @@ function detectionReport(start, flags) {
     docsDir,
     tools,
     assets,
+    media,
     probe,
   };
   const config = buildConfigTemplate(detection);
@@ -82,6 +89,8 @@ function detectionReport(start, flags) {
     { name: 'theme SCSS entry', ok: Boolean(assets.themeScssEntry), detail: assets.themeScssEntry || 'not found' },
     { name: 'theme compiled CSS', ok: Boolean(assets.themeOutputCss), detail: assets.themeOutputCss || 'not found' },
     { name: 'project docs', ok: Boolean(docsDir), detail: docsDir || 'none (generic references only)' },
+    { name: 'Shopify store domain', ok: Boolean(config.media?.storeDomain), detail: config.media?.storeDomain || 'not set (pass --shopify-store <store>.myshopify.com)' },
+    { name: 'Shopify CLI', ok: Boolean(findShopifyCli()), detail: findShopifyCli() || 'not found (install @shopify/cli for automated Shopify Files upload)' },
   ];
   return { detection, config, checks };
 }
@@ -110,6 +119,7 @@ export function runSetup(positionals, flags, context) {
     console.log(`Shop / theme    : #${detection.shopId} / ${detection.theme}`);
     console.log(`Base URL        : ${detection.baseUrl}`);
     console.log(`Docs            : ${detection.docsDir || 'none'}`);
+    console.log(`Media           : ${config.media.provider} | store=${config.media.storeDomain || '(unset)'} | mode=${config.media.uploadMode}`);
     console.log(`Config          : ${existingConfigPath || '(not created yet)'}`);
     console.log('Checks:');
     for (const check of checks) {
@@ -212,6 +222,19 @@ export function runSetup(positionals, flags, context) {
       : null;
     add('asset build command', Boolean(buildCommand || config.assets?.build?.shell), buildCommand || 'assets.build missing', 'warn');
     add('base URL', /^https?:\/\//.test(config.baseUrl || ''), config.baseUrl || 'missing');
+    const storeDomain = (() => {
+      try { return resolveStoreDomain(config); } catch (error) { return error; }
+    })();
+    if (storeDomain instanceof Error) {
+      add('Shopify store domain', false, storeDomain.message, 'warn');
+    } else {
+      add('Shopify store domain', Boolean(storeDomain), storeDomain || 'not configured (set media.storeDomain or pass --shopify-store)', 'warn');
+    }
+    const uploadMode = config.media?.uploadMode || 'auto';
+    if (uploadMode === 'auto' || uploadMode === 'shopify-cli') {
+      const cli = findShopifyCli();
+      add('Shopify CLI', Boolean(cli), cli || 'not found (install @shopify/cli or switch media.uploadMode)', 'warn');
+    }
     let probe = null;
     try {
       probe = runPhpBridge({ config, script: 'probe_env.php', args: {} }).data;

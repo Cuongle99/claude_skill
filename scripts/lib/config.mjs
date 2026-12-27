@@ -294,7 +294,37 @@ export function detectAssets(root, theme) {
   return result;
 }
 
+export function normalizeShopifyStoreDomain(input) {
+  const raw = String(input || '').trim().toLowerCase();
+  if (!raw) return null;
+  const adminMatch = raw.match(/admin\.shopify\.com\/store\/([a-z0-9][a-z0-9-]*)/i);
+  if (adminMatch) return `${adminMatch[1]}.myshopify.com`;
+  let cleaned = raw.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  if (!cleaned) return null;
+  if (!cleaned.includes('.') && /^[a-z0-9][a-z0-9-]*$/.test(cleaned)) {
+    cleaned = `${cleaned}.myshopify.com`;
+  }
+  if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(cleaned)) {
+    throw new Error(`Invalid Shopify store domain "${input}". Expected "<store>.myshopify.com", a store handle, or a Shopify admin URL.`);
+  }
+  return cleaned;
+}
+
+export function adminUrlFromStoreDomain(storeDomain) {
+  const normalized = normalizeShopifyStoreDomain(storeDomain);
+  if (!normalized) return null;
+  const handle = normalized.replace(/\.myshopify\.com$/i, '');
+  return `https://admin.shopify.com/store/${handle}/content/files`;
+}
+
 export function buildConfigTemplate(detection) {
+  const mediaInput = detection.media || {};
+  const rawAdminUrl = mediaInput.adminUrl ?? process.env.LEO_MEDIA_ADMIN_URL ?? null;
+  const rawStore = mediaInput.storeDomain ?? process.env.LEO_SHOPIFY_STORE ?? null;
+  const storeDomain = rawStore
+    ? normalizeShopifyStoreDomain(rawStore)
+    : (rawAdminUrl ? (() => { try { return normalizeShopifyStoreDomain(rawAdminUrl); } catch { return null; } })() : null);
+  const adminUrl = rawAdminUrl || (storeDomain ? adminUrlFromStoreDomain(storeDomain) : null);
   return {
     schemaVersion: 1,
     projectRoot: '.',
@@ -306,9 +336,12 @@ export function buildConfigTemplate(detection) {
     docsDir: detection.docsDir,
     workspaceDir: `tmp/${WORKSPACE_DIRNAME}`,
     media: {
-      provider: process.env.LEO_MEDIA_PROVIDER || 'shopify-files',
+      provider: mediaInput.provider || process.env.LEO_MEDIA_PROVIDER || 'shopify-files',
+      storeDomain,
+      uploadMode: mediaInput.uploadMode || process.env.LEO_MEDIA_UPLOAD_MODE || 'auto',
+      duplicateResolutionMode: mediaInput.duplicateResolutionMode || 'APPEND_UUID',
       stagingDir: 'tmp/homepage-images',
-      adminUrl: process.env.LEO_MEDIA_ADMIN_URL || 'https://admin.shopify.com/store/leotheme1/content/files',
+      adminUrl,
     },
     tools: {
       php: detection.tools.php,
@@ -355,6 +388,9 @@ export function configSummary(config) {
     php: config.tools?.php,
     browser: config.tools?.browser,
     browserMode: config.tools?.browserMode,
+    mediaStoreDomain: config.media?.storeDomain || null,
+    mediaUploadMode: config.media?.uploadMode || 'auto',
+    mediaAdminUrl: config.media?.adminUrl || null,
     shopId: config.shopId,
   };
 }

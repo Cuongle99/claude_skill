@@ -15,8 +15,8 @@ Commands used in this skill:
 ```bash
 node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media prepare --reference "<run>/reference/reference.json" --section <index> --manifest "<run>/media.json"
 node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media prepare --files "a.webp,b.png" --manifest "<run>/media.json"
-node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media publish --manifest "<run>/media.json"
-node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media publish --manifest "<run>/media.json" --apply
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media publish --manifest "<run>/media.json" [--mode auto|shopify-cli|shopify-admin-api|browser] [--store <domain.myshopify.com>] [--force] [--no-cache]
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media publish --manifest "<run>/media.json" --apply [--mode auto|shopify-cli|shopify-admin-api|browser] [--store <domain.myshopify.com>] [--force] [--no-cache]
 node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media register --manifest "<run>/media.json" --entry <id|filename> --url "https://..."
 node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media verify --url "<url>"[,<url>]
 node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media verify --manifest "<run>/media.json"
@@ -46,12 +46,20 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" validate --blueprint "<run-dir>/bluep
 
 ## 2. Upload and verify public URLs
 
-1. Show the user the staged files list, destination (`config.media.adminUrl`) and ask for explicit confirmation to upload. Mention any file that still needs manual handling.
+1. Show the user the staged files list (including `CACHE HIT` vs `UPLOAD`, upload mode, store domain, `duplicateResolutionMode`, and any `> 1 MB` image warnings) by running the dry-run first, and ask for explicit confirmation to upload. Mention any file that still needs manual handling.
 2. With confirmation:
    ```bash
    node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media publish --manifest "<run>/media.json" --apply
    ```
-   It opens a headed persistent browser profile (user may need to log in once in that window), best-effort selects the files in the file-host UI, waits, and tries to detect/verify public URLs. If login/UI prevents it or URLs aren't detected, entries remain staged — that's expected; do not fake URLs.
+   Upload modes (`config.media.uploadMode` or `--mode`):
+   - **`shopify-cli` (primary, recommended):** uses Shopify Admin GraphQL `2026-10` (`stagedUploadsCreate` → multipart POST → `fileCreate` with `duplicateResolutionMode: "APPEND_UUID"` → poll `nodes` until `READY` → `verifyPublicUrl`). Requires one-time user auth:
+     ```bash
+     shopify store auth --store <your-store>.myshopify.com --scopes read_files,write_files --json
+     ```
+     No static tokens or secrets are stored in `.leo-ui-kit.json`, manifests or logs.
+   - **`shopify-admin-api` (optional CI/headless):** same GraphQL pipeline using the token in `process.env[config.media.tokenEnv || "SHOPIFY_ADMIN_TOKEN"]`.
+   - **`browser` (fallback):** opens a headed persistent browser profile, diffs CDN URLs before/after upload, and verifies matches.
+   If authentication fails, the CLI prints the exact `shopify store auth` command and stops with exit code `2` — entries remain staged; never fake URLs. Identical files are automatically reused from `<workspaceDir>/media/uploaded-cache.json` by `sha256` (pass `--force` to re-upload).
 3. Manual fallback: the user uploads the staged files in the file host and provides public direct URLs. Register each:
    ```bash
    node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" media register --manifest "<run>/media.json" --entry <id|filename> --url "https://..."

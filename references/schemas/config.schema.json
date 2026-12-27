@@ -18,8 +18,14 @@
       "type": "object",
       "properties": {
         "provider": { "type": "string", "default": "shopify-files" },
+        "storeDomain": { "type": ["string", "null"], "description": "Permanent *.myshopify.com domain for automated Shopify Files upload (no credentials)." },
+        "apiVersion": { "type": "string", "default": "2026-10" },
+        "uploadMode": { "enum": ["auto", "shopify-cli", "shopify-admin-api", "browser"], "default": "auto" },
+        "tokenEnv": { "type": "string", "default": "SHOPIFY_ADMIN_TOKEN", "description": "Environment variable name holding an Admin API token for shopify-admin-api mode (never put tokens in config)." },
+        "duplicateResolutionMode": { "enum": ["APPEND_UUID", "REPLACE", "RAISE_ERROR"], "default": "APPEND_UUID" },
+        "dedupeCache": { "type": "boolean", "default": true },
         "stagingDir": { "type": "string" },
-        "adminUrl": { "type": "string" },
+        "adminUrl": { "type": ["string", "null"] },
         "forbiddenSourceHosts": { "type": "array", "items": { "type": "string" } }
       }
     },

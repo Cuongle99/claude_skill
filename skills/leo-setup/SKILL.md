@@ -13,8 +13,8 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/contract.md` first — only if its conten
 Commands used in this skill:
 
 ```bash
-node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" setup detect [--php <path>] [--browser <path>] [--base-url <url>] [--theme <name>] [--docs-dir <path>] [--asset-command "<cmd>"]
-node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" setup init [--force]
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" setup detect [--php <path>] [--browser <path>] [--base-url <url>] [--theme <name>] [--docs-dir <path>] [--asset-command "<cmd>"] [--shopify-store <domain.myshopify.com>] [--media-upload-mode <auto|shopify-cli|shopify-admin-api|browser>] [--media-admin-url <url>]
+node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" setup init [--force] [--shopify-store <domain.myshopify.com>] [--media-upload-mode <auto|shopify-cli|shopify-admin-api|browser>] [--media-admin-url <url>]
 node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" setup doctor
 node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" assets build --dry-run
 node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" assets build --theme
@@ -32,7 +32,7 @@ node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" runtime snapshot
    - base URL must be the frontend URL the shop actually serves (do not assume from folders);
    - SCSS entry, compiled CSS output and the profile SCSS/CSS templates (`assets.profileScssEntry`/`profileOutputCss`, `{profileKey}` placeholder — e.g. `themes/<theme>/_dev/css/modules/leoelements/views/css/profiles/{profileKey}.scss` → `themes/<theme>/assets/css/modules/leoelements/views/css/profiles/{profileKey}.css`) must resolve inside the selected theme directory (`themes/<theme>/`, `config.paths.themeDir`) — file edits are only allowed inside the selected theme (contract Gate 11). Custom SCSS for a section is written to the built profile's own file, so confirm the profile SCSS directory exists or will be created inside the theme.
    - asset build command must compile the configured SCSS entry into the configured output CSS — run `assets build --dry-run` to show it; if the project has a different pipeline, ask for the correct command (or env `LEO_ASSET_BUILD_COMMAND`) and pass `--asset-command`;
-   - media provider/admin URL: keep the project policy; do not invent an upload destination.
+   - media provider/store domain/admin URL: ask the user for their Shopify store domain (`--shopify-store <store>.myshopify.com`, or handle) and upload mode (`auto` default, `shopify-cli`, `shopify-admin-api`, or `browser`). Do not invent or hardcode another project's store domain.
 3. Only after the user confirms, write the config:
    ```bash
    node "$CLAUDE_PLUGIN_ROOT/scripts/leo.mjs" setup init
