@@ -2,7 +2,36 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { openBrowser, resolveViewports } from './browser.mjs';
 import { collectPageData, preparePageForCapture } from './page-scripts.mjs';
+import { decodePng } from './pixel-diff.mjs';
 import { ensureDir, nowIso, relativeTo, sha256, writeJson, writeText } from './util.mjs';
+
+export function detectTopWhiteStrip(pngPath, { minHeight = 10, maxHeight = 30, whiteThreshold = 245, ratioThreshold = 0.98 } = {}) {
+  let decoded;
+  try {
+    decoded = decodePng(fs.readFileSync(pngPath));
+  } catch {
+    return null;
+  }
+  const { width, height, data } = decoded;
+  if (!width || height <= maxHeight) return null;
+  let stripHeight = 0;
+  for (let y = 0; y <= maxHeight; y += 1) {
+    let whiteCount = 0;
+    const rowStart = y * width * 4;
+    for (let x = 0; x < width; x += 1) {
+      const idx = rowStart + x * 4;
+      if (data[idx] >= whiteThreshold && data[idx + 1] >= whiteThreshold && data[idx + 2] >= whiteThreshold) {
+        whiteCount += 1;
+      }
+    }
+    if (whiteCount / width >= ratioThreshold) stripHeight = y + 1;
+    else break;
+  }
+  if (stripHeight >= minHeight && stripHeight <= maxHeight) {
+    return { height: stripHeight, width };
+  }
+  return null;
+}
 
 export function toFileUrl(filePath) {
   const resolved = path.resolve(filePath).replace(/\\/g, '/');
@@ -133,6 +162,16 @@ export async function captureReference(config, options) {
       const prepared = await browser.session.evaluate(preparePageForCapture, {
         args: [{ waitMs: options.waitMs ?? 500, scrollDelay: options.scrollDelay ?? 100 }],
       });
+      if (prepared?.minimizedWarning) {
+        throw new Error(`Browser viewport "${vp.name}" is too short (innerHeight=${prepared.innerHeight}px). Restore the Chrome window before capturing a reference baseline.`);
+      }
+      const viewportWarnings = [];
+      if (prepared?.preloadingBarVisible) {
+        viewportWarnings.push({ code: 'preloading_bar_visible', message: `Lazy-load .pre-loading__bar is still visible on "${vp.name}" after waiting.` });
+      }
+      if (prepared?.incompleteImages > 0) {
+        viewportWarnings.push({ code: 'incomplete_images', message: `${prepared.incompleteImages} visible image(s) failed to finish loading on "${vp.name}".` });
+      }
       // Ensure scroll position is reset before screenshot geometry is measured.
       await browser.session.evaluate('window.scrollTo(0, 0); true;');
       await new Promise((resolve) => setTimeout(resolve, 300));
@@ -147,6 +186,14 @@ export async function captureReference(config, options) {
       });
       const fullShotPath = path.join(outDir, 'screenshots', `${vp.name}-full.png`);
       const fullShot = await browser.session.fullPageScreenshot(fullShotPath, { maxHeight: options.maxScreenshotHeight ?? 20000 });
+      const topStrip = detectTopWhiteStrip(fullShotPath);
+      if (topStrip) {
+        viewportWarnings.push({
+          code: 'possible_devtools_ruler',
+          height: topStrip.height,
+          message: `Top ${topStrip.height}px of "${vp.name}" full screenshot is nearly uniform white (possible DevTools dimension ruler artifact).`,
+        });
+      }
       const sectionShots = [];
       for (const section of page.sections) {
         if (section.index >= (options.maxSectionScreenshots ?? 30)) break;
@@ -201,6 +248,7 @@ export async function captureReference(config, options) {
         page,
         fullShot,
         sectionShots,
+        warnings: viewportWarnings,
         files: {
           dom: relativeTo(outDir, domFile),
           typography: relativeTo(outDir, typographyFile),
@@ -223,10 +271,12 @@ export async function captureReference(config, options) {
   const baseHost = (() => {
     try { return new URL(options.url).hostname.toLowerCase().replace(/^www\./, ''); } catch { return null; }
   })();
-  const summaryViewports = captured.map(({ vp, page, fullShot, files, diagnostics }) => ({
+  const summaryViewports = captured.map(({ vp, page, fullShot, files, diagnostics, warnings }) => ({
     name: vp.name,
     width: vp.width,
     height: vp.height,
+    clientWidth: page.viewport.clientWidth ?? vp.width,
+    scrollbarWidth: page.viewport.scrollbarWidth ?? Math.max(0, vp.width - (page.viewport.clientWidth ?? vp.width)),
     mobile: vp.width <= 480,
     title: page.title,
     lang: page.lang,
@@ -252,7 +302,9 @@ export async function captureReference(config, options) {
     },
     detailsFiles: files,
     diagnostics,
+    warnings: warnings || [],
   }));
+  const captureNotes = summaryViewports.flatMap((vp) => (vp.warnings || []).map((w) => `[${vp.name}] ${w.code}: ${w.message}`));
   const baseline = {
     schemaVersion: 1,
     kind: 'leo-ui-kit.reference-baseline',
@@ -271,6 +323,7 @@ export async function captureReference(config, options) {
     notes: [
       'Baseline is immutable for this run. Capture a new baseline for a newer live demo state.',
       'Screenshots and extracted URLs live under the local workspace only; do not commit them or copy source URLs into layout settings.',
+      ...captureNotes,
     ],
   };
   baseline.source.hash = referenceHash({ source: baseline.source, viewports: summaryViewports, assets: baseline.assets });

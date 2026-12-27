@@ -459,8 +459,73 @@ test('state awaiting_user is rejected until scss audit passes on the latest comp
       () => stateCommand(['set'], args, context),
       /after the scss audit report|rerun|scss audit/i,
     );
-    assert.ok(workspacePaths(project.config, project.runId).run);
+  assert.ok(workspacePaths(project.config, project.runId).run);
   } finally {
     project.cleanup();
+  }
+});
+
+test('matchingControlKeys excludes unrelated widget controls and maps animation / text-box properties', () => {
+  assert.deepEqual(matchingControlKeys('display', ['slides_to_show_tablet', 'inner_slider_slides_to_show_mobile', 'hide_desktop']).matchedControls, ['hide_desktop']);
+  assert.deepEqual(matchingControlKeys('transform', ['title_typography_text_transform', 'sub_title_typography_text_transform']).matchedControls, []);
+  assert.deepEqual(matchingControlKeys('height', ['shape_divider_top_height', 'shape_divider_bottom_height', 'title_typography_line_height', 'custom_height']).matchedControls, ['custom_height']);
+  assert.deepEqual(matchingControlKeys('position', ['background_gradient_position', 'column_position', 'content_position', '_position']).matchedControls, ['_position']);
+  assert.deepEqual(matchingControlKeys('width', ['background_bg_width', 'background_bg_width_tablet', 'content_width']).matchedControls, ['content_width']);
+  assert.deepEqual(matchingControlKeys('row-gap', ['title_typography_letter_spacing', 'sub_title_typography_letter_spacing', 'spacing']).matchedControls, ['spacing']);
+  assert.equal(matchingControlKeys('animation', ['color']).mapped, true);
+  assert.deepEqual(matchingControlKeys('animation', ['color']).matchedControls, []);
+  assert.equal(matchingControlKeys('text-box-trim', []).mapped, true);
+});
+
+test('inner/module descendant selectors pass as inner_dom_selector while direct/elementor selectors stay strict', () => {
+  const project = makeProject({
+    styleGaps: [gapForHeading({ properties: ['font-size', 'padding-top', 'animation'], controlsChecked: [] })],
+  });
+  try {
+    ensureScssBaseline(project.config, project.runId);
+    project.writeCss('themes/demo_theme/assets/profiles/profile123.css', [
+      '.hero-heading .slick-slide { padding-top: 10px; }',
+      '.hero-heading img { animation: spin 7s linear infinite; }',
+      '.hero-heading .elementor-heading-title { font-size: 20px; }',
+    ].join('\n'));
+    const report = runScssAudit(project.config, project.runId);
+    assert.equal(report.ok, false);
+    const bySel = (sel, prop) => report.declarations.find((d) => d.selector === sel && d.property === prop);
+    assert.equal(bySel('.hero-heading img', 'animation').state, 'pass');
+    assert.equal(bySel('.hero-heading img', 'animation').code, 'no_matching_control');
+    assert.equal(bySel('.hero-heading .elementor-heading-title', 'font-size').state, 'fail');
+    assert.equal(bySel('.hero-heading .elementor-heading-title', 'font-size').code, 'control_available');
+  } finally {
+    project.cleanup();
+  }
+
+  // Verify container schema with padding control still passes for .slick-slide descendant.
+  const carouselProject = makeProject({
+    schema: {
+      schema: {
+        ...headingSchema().schema,
+        section: {
+          registered: true,
+          controls: { css_classes: { name: 'css_classes', type: 'text' }, padding: { name: 'padding', type: 'dimensions' } },
+          controlKeys: ['css_classes', 'padding'],
+        },
+      },
+    },
+    styleGaps: [{
+      class: 'hero-section-gap',
+      target: 'hero-section',
+      properties: ['padding-top'],
+      reason: 'Slick slide padding cannot be set via section padding control',
+      controlsChecked: ['css_classes'],
+    }],
+  });
+  try {
+    ensureScssBaseline(carouselProject.config, carouselProject.runId);
+    carouselProject.writeCss('themes/demo_theme/assets/profiles/profile123.css', '.hero-section-gap .slick-slide { padding-top: 10px; }\n');
+    const report = runScssAudit(carouselProject.config, carouselProject.runId);
+    assert.equal(report.ok, true, JSON.stringify(report.declarations));
+    assert.equal(report.declarations[0].code, 'inner_dom_selector');
+  } finally {
+    carouselProject.cleanup();
   }
 });

@@ -327,6 +327,7 @@ export async function launchBrowser(options = {}) {
   if (!fs.existsSync(executable)) throw new Error(`Browser executable not found: ${executable}`);
   const headless = options.headless !== false;
   const port = options.port && options.attachPort ? Number(options.port) : await getFreePort();
+  const isTempProfile = !options.profileDir;
   const profileDir = options.profileDir || path.join(process.env.TEMP || process.env.TMP || '/tmp', `leo-ui-kit-browser-${process.pid}-${Date.now()}`);
   ensureDir(profileDir);
   const args = [
@@ -381,6 +382,18 @@ export async function launchBrowser(options = {}) {
       proc.kill();
     } catch {
       // ignore
+    }
+    if (isTempProfile) {
+      const cleanup = () => {
+        try {
+          fs.rmSync(profileDir, { recursive: true, force: true });
+        } catch {
+          // ignore locked files during shutdown
+        }
+      };
+      cleanup();
+      // Retry briefly on Windows where Chrome can hold profile locks for a moment after kill.
+      if (fs.existsSync(profileDir)) setTimeout(cleanup, 500).unref?.();
     }
   };
   return { session, target, proc, port, owned: true, profileDir, close };

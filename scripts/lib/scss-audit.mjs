@@ -104,7 +104,7 @@ export const CSS_PROPERTY_CONTROL_PATTERNS = {
   'overflow': [keyPattern('overflow(?:_[xy])?')],
   'overflow-x': [keyPattern('overflow(?:_[xy])?')],
   'overflow-y': [keyPattern('overflow(?:_[xy])?')],
-  'display': [keyPattern('(?:display|hide_(?:desktop|tablet|mobile)|show_(?:desktop|tablet|mobile))')],
+  'display': [keyPattern('(?:display|hide_(?:desktop|tablet|mobile))')],
   'position': [keyPattern('position')],
   'top': [keyPattern('(?:top|offset_top)')],
   'right': [keyPattern('(?:right|offset_right)')],
@@ -157,6 +157,33 @@ export const CSS_PROPERTY_CONTROL_PATTERNS = {
   'clear': [keyPattern('clear')],
   'grid-template-columns': [keyPattern('grid_template_columns')],
   'grid-template-rows': [keyPattern('grid_template_rows')],
+  'animation': [keyPattern('animation')],
+  'animation-name': [keyPattern('animation_name')],
+  'animation-duration': [keyPattern('animation_duration')],
+  'animation-timing-function': [keyPattern('animation_timing_function')],
+  'animation-delay': [keyPattern('animation_delay')],
+  'animation-iteration-count': [keyPattern('animation_iteration_count')],
+  'animation-direction': [keyPattern('animation_direction')],
+  'animation-fill-mode': [keyPattern('animation_fill_mode')],
+  'animation-play-state': [keyPattern('animation_play_state')],
+  'text-box-trim': [keyPattern('text_box_trim')],
+  'text-box-edge': [keyPattern('text_box_edge')],
+};
+
+// Exclude unrelated widget controls that happen to share a suffix with a CSS property.
+export const CSS_PROPERTY_EXCLUDE_PATTERNS = {
+  'display': [/slides_to_show/i],
+  'position': [/(?:background|bg|gradient|column|content|overlay|shape|object|caption)_position/i],
+  'height': [/(?:line_height|shape_divider)/i],
+  'max-height': [/(?:line_height|shape_divider)/i],
+  'min-height': [/(?:line_height|shape_divider)/i],
+  'transform': [/text_transform/i],
+  'width': [/(?:background|bg)_width/i],
+  'max-width': [/(?:background|bg)_width/i],
+  'min-width': [/(?:background|bg)_width/i],
+  'gap': [/(?:letter|word)_spacing/i],
+  'row-gap': [/(?:letter|word)_spacing/i],
+  'column-gap': [/(?:letter|word)_spacing/i],
 };
 
 export function controlKeyVariants(controlKey) {
@@ -184,10 +211,13 @@ export function propertyMappingFor(property) {
 export function matchingControlKeys(property, controlKeys = []) {
   const mapping = propertyMappingFor(property);
   if (!mapping) return { mapped: false, matchedControls: [] };
+  const excludes = CSS_PROPERTY_EXCLUDE_PATTERNS[mapping.key] || [];
   const matched = [];
   for (const controlKey of controlKeys) {
+    const raw = String(controlKey || '').trim().toLowerCase();
+    if (excludes.some((re) => re.test(raw))) continue;
     const variants = controlKeyVariants(controlKey);
-    if (mapping.patterns.some((pattern) => variants.some((variant) => pattern.test(variant)))) {
+    if (mapping.patterns.some((pattern) => variants.some((variant) => pattern.test(variant) && !excludes.some((re) => re.test(variant))))) {
       matched.push(controlKey);
     }
   }
@@ -636,6 +666,23 @@ function selectorContainsClass(selector, cls) {
   return new RegExp(`\\.${escaped}(?![A-Za-z0-9_-])`, 'i').test(selector);
 }
 
+const INNER_DOM_TAIL = /(?:^|[\s>+~])(?:\.(?:slick|swiper|owl|manufacturer|name-manufacturer|product-miniature|aceno-product-card|block-carousel-)[A-Za-z0-9_-]*|(?:img|svg|path|circle|rect|line|polygon|polyline)(?![A-Za-z0-9_-])|::(?:before|after))/i;
+
+function isInnerDomDescendant(selector, cls) {
+  const parts = String(selector || '').split(',').map((p) => p.trim()).filter(Boolean);
+  if (!parts.length) return false;
+  const escaped = String(cls).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const classRe = new RegExp(`\\.${escaped}(?![A-Za-z0-9_-])`, 'i');
+  return parts.every((part) => {
+    const match = classRe.exec(part);
+    if (!match) return false;
+    const after = part.slice(match.index + match[0].length);
+    const comb = /[\s>+~]/.exec(after);
+    if (!comb) return false;
+    return INNER_DOM_TAIL.test(after.slice(comb.index));
+  });
+}
+
 function collectSectionNodes(section) {
   const nodes = new Map();
   const walk = (node) => {
@@ -988,6 +1035,18 @@ export function runScssAudit(config, runId, options = {}) {
         styleGap: gapRef,
         schemaType,
         matchedControls: [],
+      });
+      continue;
+    }
+    if (isInnerDomDescendant(decl.selector, gap.class)) {
+      declarationResults.push({
+        ...base,
+        state: 'pass',
+        code: 'inner_dom_selector',
+        message: `Selector "${decl.selector}" targets inner/module DOM inside .${gap.class}; container-level ${schemaType} control(s) (${matchedControls.join(', ')}) do not apply directly.`,
+        styleGap: gapRef,
+        schemaType,
+        matchedControls,
       });
       continue;
     }

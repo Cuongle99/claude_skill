@@ -44,13 +44,17 @@ function escapeHtml(value) {
     .replace(/"/g, '&quot;');
 }
 
-function suspiciousLink(href, attr) {
+function classifyLink(href, attr, options = {}) {
   const value = String(attr ?? href ?? '').trim();
-  if (!value) return 'empty href';
-  if (value === '#' || value === '#!') return 'placeholder "#"';
-  if (/^javascript:/i.test(value)) return 'javascript: URL';
-  if (/figma\.com\//i.test(value)) return 'Figma URL';
-  if (/^(tmp[\\/]|file:|[A-Za-z]:[\\/])/i.test(value)) return 'local/temporary path';
+  if (!value) return { code: 'bad_link', reason: 'empty href', warningOnly: false };
+  if (value === '#' || value === '#!') {
+    return options.allowPlaceholderLinks
+      ? { code: 'placeholder_link', reason: 'placeholder "#" (explicitly allowed via --allow-placeholder-links)', warningOnly: true }
+      : { code: 'bad_link', reason: 'placeholder "#"', warningOnly: false };
+  }
+  if (/^javascript:/i.test(value)) return { code: 'bad_link', reason: 'javascript: URL', warningOnly: false };
+  if (/figma\.com\//i.test(value)) return { code: 'bad_link', reason: 'Figma URL', warningOnly: false };
+  if (/^(tmp[\\/]|file:|[A-Za-z]:[\\/])/i.test(value)) return { code: 'bad_link', reason: 'local/temporary path', warningOnly: false };
   return null;
 }
 
@@ -556,6 +560,19 @@ export function compareWithReference({ refVp, refSection, details, localProbe, c
   const localWidth = Number(localProbe.root?.rect?.width);
   const refHeight = Number(refSection.rect?.height);
   const localHeight = Number(localProbe.root?.rect?.height);
+  const localViewportWidth = Number(localProbe.viewport?.clientWidth ?? localProbe.viewport?.width);
+  if (Number.isFinite(refWidth) && Number.isFinite(localWidth) && Number.isFinite(localViewportWidth)) {
+    const scrollbarDelta = Math.abs(localViewportWidth - refWidth);
+    if (scrollbarDelta >= 12 && scrollbarDelta <= 17 && Math.abs(localWidth - localViewportWidth) <= 1) {
+      warnings.push({
+        code: 'baseline_scrollbar_mismatch',
+        expectedWidth: roundPx(refWidth),
+        actualWidth: roundPx(localWidth),
+        deltaPx: roundPx(localWidth - refWidth),
+        message: `Possible OS scrollbar width mismatch: baseline section width is ${roundPx(refWidth)}px while live viewport/section width is ${roundPx(localWidth)}px (delta ${roundPx(localWidth - refWidth)}px; centered elements shift by ~${roundPx((localWidth - refWidth) / 2)}px).`,
+      });
+    }
+  }
   recordNumericLayout({ tag: 'section', property: 'sectionWidth', expected: refWidth, actual: localWidth });
   recordNumericLayout({ tag: 'section', property: 'sectionHeight', expected: refHeight, actual: localHeight });
   const sectionChecks = [];
@@ -872,6 +889,9 @@ export async function runQa(config, options) {
   const rawPixelThreshold = Number(options.pixelThreshold);
   const pixelThreshold = Number.isFinite(rawPixelThreshold) ? Math.max(0, rawPixelThreshold) : 0;
   const layoutTolerancePx = resolveLayoutTolerancePx(config.qa?.tolerance);
+  const allowPlaceholderLinks = Boolean(options.allowPlaceholderLinks);
+  const overlaySection = Boolean(options.overlay);
+  const ignoreLinkSelectors = Array.isArray(config.qa?.ignoreLinkSelectors) ? config.qa.ignoreLinkSelectors : [];
 
   let interactionChecks = options.interactions || [];
   if (options.checksFile) {
@@ -900,9 +920,9 @@ export async function runQa(config, options) {
       if (!effectiveSelector && options.sectionId) {
         effectiveSelector = `[data-id="${String(options.sectionId).replace(/"/g, '\\"')}"], .elementor-element-${String(options.sectionId).replace(/[^A-Za-z0-9_-]/g, '')}`;
       }
-      let probe = await browser.session.evaluate(collectQaProbeData, { args: [{ selector: effectiveSelector, maxText: options.maxText ?? 220 }] });
+      let probe = await browser.session.evaluate(collectQaProbeData, { args: [{ selector: effectiveSelector, maxText: options.maxText ?? 220, ignoreLinkSelectors }] });
       if (probe.error && options.sectionId && !selector) {
-        probe = await browser.session.evaluate(collectQaProbeData, { args: [{ selector: `[data-id="${String(options.sectionId).replace(/"/g, '\\"')}"]`, maxText: options.maxText ?? 220 }] });
+        probe = await browser.session.evaluate(collectQaProbeData, { args: [{ selector: `[data-id="${String(options.sectionId).replace(/"/g, '\\"')}"]`, maxText: options.maxText ?? 220, ignoreLinkSelectors }] });
       }
       const technicalIssues = [];
       const technicalWarnings = [];
@@ -924,8 +944,31 @@ export async function runQa(config, options) {
           technicalWarnings.push({ code: 'data_uri_image', message: `Image uses a data: URI: ${img.src.slice(0, 80)}…` });
         }
         for (const link of probe.links || []) {
-          const reason = suspiciousLink(link.href, link.hrefAttribute);
-          if (reason) technicalIssues.push({ code: 'bad_link', category: 'technical', message: `Link "${normalize(link.text).slice(0, 50)}" -> ${link.hrefAttribute || link.href}: ${reason}`, href: link.hrefAttribute || link.href });
+          const linkIssue = classifyLink(link.href, link.hrefAttribute, { allowPlaceholderLinks });
+          if (!linkIssue) continue;
+          const hrefDisplay = link.hrefAttribute || link.href;
+          const textDisplay = normalize(link.text).slice(0, 50);
+          if (link.ignoredBySelector) {
+            technicalWarnings.push({
+              code: 'ignored_module_link',
+              selector: link.ignoredBySelector,
+              message: `Link "${textDisplay}" -> ${hrefDisplay}: ignored via qa.ignoreLinkSelectors ("${link.ignoredBySelector}").`,
+              href: hrefDisplay,
+            });
+          } else if (linkIssue.warningOnly) {
+            technicalWarnings.push({
+              code: linkIssue.code,
+              message: `Link "${textDisplay}" -> ${hrefDisplay}: ${linkIssue.reason}`,
+              href: hrefDisplay,
+            });
+          } else {
+            technicalIssues.push({
+              code: linkIssue.code,
+              category: 'technical',
+              message: `Link "${textDisplay}" -> ${hrefDisplay}: ${linkIssue.reason}`,
+              href: hrefDisplay,
+            });
+          }
         }
         if (probe.documentOverflow) technicalIssues.push({ code: 'horizontal_overflow_document', category: 'technical', message: `Document scrollWidth ${probe.viewport.scrollWidth}px exceeds viewport ${vp.width}px.` });
         for (const el of (probe.overflowEls || []).slice(0, 15)) {
@@ -989,7 +1032,23 @@ export async function runQa(config, options) {
           fidelityIssues.push(...referenceComparison.issues);
           fidelityWarnings.push(...referenceComparison.warnings);
           attributeRows = [...(referenceComparison.attributeRows || [])];
-          if (sectionShot?.relativePath) {
+          if (overlaySection) {
+            fidelityBlockers.push({
+              code: 'overlay_background_not_comparable',
+              message: 'Section marked as overlay (transparent background over another section); bitmap pixel diff skipped.',
+            });
+            attributeRows.push({
+              viewport: vp.name,
+              text: '(section image)',
+              tag: 'pixel',
+              property: 'pixelDiff',
+              expected: 'overlay section (bitmap not comparable)',
+              actual: 'skipped via --overlay',
+              deviation: 'n/a',
+              pass: false,
+              code: 'overlay_background_not_comparable',
+            });
+          } else if (sectionShot?.relativePath) {
             const pixelResult = comparePixels({
               refDir,
               refVp,

@@ -150,6 +150,8 @@ export async function qaCommand(positionals, flags, context) {
       responsiveViewports: flagValue(flags, 'responsive-viewports') || null,
       pixelThreshold: flagValue(flags, 'pixel-threshold'),
       technicalOnly: isFlagOn(flags, 'technical-only'),
+      allowPlaceholderLinks: isFlagOn(flags, 'allow-placeholder-links'),
+      overlay: isFlagOn(flags, 'overlay'),
       exceptions,
       outDir,
       checksFile: flagValue(flags, 'checks') || null,

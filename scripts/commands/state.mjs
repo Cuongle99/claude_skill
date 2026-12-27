@@ -4,7 +4,7 @@ import { loadConfig, loadState, saveState, workspacePaths } from '../lib/config.
 import { checkScssAuditForRun } from '../lib/scss-audit.mjs';
 import { flagValue, isFlagOn, readJson } from '../lib/util.mjs';
 
-const VALID_STATUSES = new Set(['spec_ready', 'blueprint_ready', 'built', 'qa_failed', 'awaiting_user', 'approved']);
+const VALID_STATUSES = new Set(['spec_ready', 'blueprint_ready', 'built', 'qa_failed', 'awaiting_user', 'approved', 'approved_with_override']);
 
 function findQaReports(dir) {
   const results = [];
@@ -83,7 +83,7 @@ export function stateCommand(positionals, flags, context) {
 
   if (action === 'set') {
     const status = String(flagValue(flags, 'status', '') || '');
-    if (!VALID_STATUSES.has(status) || status === 'approved') {
+    if (!VALID_STATUSES.has(status) || status === 'approved' || status === 'approved_with_override') {
       throw new Error('state set requires --status spec_ready|blueprint_ready|built|qa_failed|awaiting_user. Use state approve for explicit approval.');
     }
     const runId = flagValue(flags, 'run') || state.activeSection?.runId || null;
@@ -124,8 +124,34 @@ export function stateCommand(positionals, flags, context) {
 
   if (action === 'approve') {
     if (!state.activeSection) throw new Error('No active section to approve.');
+    const overrideQa = isFlagOn(flags, 'override-qa');
+    if (overrideQa) {
+      const allowed = new Set(['built', 'qa_failed', 'awaiting_user']);
+      if (!allowed.has(state.activeSection.status)) {
+        throw new Error(`state approve --override-qa is only allowed from built, qa_failed or awaiting_user; current status is "${state.activeSection.status}".`);
+      }
+      const userMessage = String(flagValue(flags, 'user-message', '') || '').trim();
+      if (!userMessage) {
+        throw new Error('state approve --override-qa requires --user-message "<verbatim user approval message>".');
+      }
+      const approved = {
+        ...state.activeSection,
+        previousStatus: state.activeSection.status,
+        status: 'approved_with_override',
+        overrideQa: true,
+        userMessage,
+        approvedAt: new Date().toISOString(),
+        approvalNote: flagValue(flags, 'note', userMessage),
+      };
+      state.history = [...(state.history || []), approved];
+      state.activeSection = null;
+      saveState(config, state);
+      if (context.json) console.log(JSON.stringify({ ok: true, approved, state: loadState(config) }, null, 2));
+      else console.log(`Approved section "${approved.slug}" with QA override (from ${approved.previousStatus}). The next design source may now start a new section.`);
+      return 0;
+    }
     if (state.activeSection.status !== 'awaiting_user') {
-      throw new Error(`Only a section in awaiting_user after QA can be approved; current status is "${state.activeSection.status}".`);
+      throw new Error(`Only a section in awaiting_user after QA can be approved; current status is "${state.activeSection.status}". Use --override-qa --user-message "<verbatim>" only when the user explicitly approves overriding QA.`);
     }
     const approved = { ...state.activeSection, status: 'approved', approvedAt: new Date().toISOString(), approvalNote: flagValue(flags, 'note', 'User explicitly approved moving on.') };
     state.history = [...(state.history || []), approved];

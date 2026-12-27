@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { compareWithReference } from '../scripts/lib/qa.mjs';
-import { diffImages } from '../scripts/lib/pixel-diff.mjs';
+import { diffImages, encodePng } from '../scripts/lib/pixel-diff.mjs';
+import { detectTopWhiteStrip } from '../scripts/lib/reference.mjs';
 import { computeQaVerdict, LAYOUT_TOLERANCE_CAP_PX, QA_STATUS } from '../scripts/lib/qa-eval.mjs';
 
 function makeInput({
@@ -234,5 +238,52 @@ test('compareWithReference matched elements drive the pixel verifier and QA verd
     assert.equal(verdict.statusLabel, 'ĐẠT TRONG DUNG SAI');
     assert.equal(verdict.match100, false);
     assert.equal(verdict.withinTolerance, true);
+  }
+});
+
+test('compareWithReference warns on 15px OS scrollbar width mismatch between baseline and live viewport', () => {
+  const input = makeInput();
+  input.refSection.rect.width = 1905;
+  input.localProbe.root.rect.width = 1920;
+  input.localProbe.viewport = { width: 1920, clientWidth: 1920, height: 1080 };
+  const result = compareWithReference(input);
+  const warn = result.warnings.find((w) => w.code === 'baseline_scrollbar_mismatch');
+  assert.ok(warn, 'expected baseline_scrollbar_mismatch warning');
+  assert.equal(warn.expectedWidth, 1905);
+  assert.equal(warn.actualWidth, 1920);
+  assert.equal(warn.deltaPx, 15);
+});
+
+test('detectTopWhiteStrip flags a 16px top white strip (possible DevTools ruler) and ignores normal images', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'leo-ui-kit-ruler-'));
+  try {
+    const width = 20;
+    const height = 50;
+    const withStrip = Buffer.alloc(width * height * 4, 255);
+    for (let y = 16; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const i = (y * width + x) * 4;
+        withStrip[i] = 30;
+        withStrip[i + 1] = 40;
+        withStrip[i + 2] = 50;
+        withStrip[i + 3] = 255;
+      }
+    }
+    const stripFile = path.join(dir, 'ruler.png');
+    fs.writeFileSync(stripFile, encodePng({ width, height, data: withStrip }));
+    assert.deepEqual(detectTopWhiteStrip(stripFile), { height: 16, width });
+
+    const normal = Buffer.alloc(width * height * 4);
+    for (let i = 0; i < width * height * 4; i += 4) {
+      normal[i] = 30;
+      normal[i + 1] = 40;
+      normal[i + 2] = 50;
+      normal[i + 3] = 255;
+    }
+    const normalFile = path.join(dir, 'normal.png');
+    fs.writeFileSync(normalFile, encodePng({ width, height, data: normal }));
+    assert.equal(detectTopWhiteStrip(normalFile), null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

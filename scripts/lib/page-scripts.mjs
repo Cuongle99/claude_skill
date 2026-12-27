@@ -32,9 +32,31 @@ export async function preparePageForCapture(args) {
     sleep(args.imageTimeout ?? 8000),
   ]);
   await sleep(args.waitMs ?? 500);
+  const lazyBarTimeout = args.lazyBarTimeout ?? 4000;
+  const barDeadline = Date.now() + lazyBarTimeout;
+  const isBarVisible = () => [...document.querySelectorAll('.pre-loading__bar')].some((el) => {
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden' && Number(cs.opacity) > 0;
+  });
+  while (Date.now() < barDeadline && isBarVisible()) {
+    await sleep(150);
+  }
+  const preloadingBarVisible = isBarVisible();
+  const incompleteImages = images.filter((img) => {
+    const r = img.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && (!img.complete || img.naturalWidth === 0);
+  }).length;
   return {
     scrollHeight: height(),
     scrollWidth: Math.max(document.documentElement?.scrollWidth || 0, window.innerWidth),
+    innerWidth: window.innerWidth,
+    innerHeight: window.innerHeight,
+    clientWidth: document.documentElement?.clientWidth || window.innerWidth,
+    scrollbarWidth: Math.max(0, window.innerWidth - (document.documentElement?.clientWidth || window.innerWidth)),
+    minimizedWarning: window.innerHeight < 200,
+    preloadingBarVisible,
+    incompleteImages,
     imageCount: images.length,
   };
 }
@@ -441,12 +463,29 @@ export function collectQaProbeData(args) {
     rect: rectDoc(img),
     visible: img.getBoundingClientRect().width > 0 && img.getBoundingClientRect().height > 0,
   }));
-  const links = [...root.querySelectorAll('a[href]')].map((a) => ({
-    href: a.href,
-    hrefAttribute: a.getAttribute('href'),
-    text: normalize(a.innerText).slice(0, 120),
-    rect: rectDoc(a),
-  }));
+  const ignoreLinkSelectors = Array.isArray(args.ignoreLinkSelectors)
+    ? args.ignoreLinkSelectors.map((s) => String(s || '').trim()).filter(Boolean)
+    : [];
+  const links = [...root.querySelectorAll('a[href]')].map((a) => {
+    let ignoredBySelector = null;
+    for (const sel of ignoreLinkSelectors) {
+      try {
+        if (a.matches(sel) || a.closest(sel)) {
+          ignoredBySelector = sel;
+          break;
+        }
+      } catch {
+        // Ignore invalid CSS selectors in user config so probe never crashes.
+      }
+    }
+    return {
+      href: a.href,
+      hrefAttribute: a.getAttribute('href'),
+      text: normalize(a.innerText).slice(0, 120),
+      rect: rectDoc(a),
+      ignoredBySelector,
+    };
+  });
   const textSamples = [];
   const seen = new Set();
   for (const el of root.querySelectorAll('h1,h2,h3,h4,h5,h6,p,a,button,span,li,label,strong,em')) {
@@ -509,7 +548,14 @@ export function collectQaProbeData(args) {
     url: location.href,
     title: document.title,
     lang: document.documentElement.lang || null,
-    viewport: { width: window.innerWidth, height: window.innerHeight, scrollWidth: document.documentElement.scrollWidth, scrollHeight: document.documentElement.scrollHeight },
+    viewport: {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      clientWidth: document.documentElement?.clientWidth || window.innerWidth,
+      scrollbarWidth: Math.max(0, window.innerWidth - (document.documentElement?.clientWidth || window.innerWidth)),
+      scrollWidth: document.documentElement.scrollWidth,
+      scrollHeight: document.documentElement.scrollHeight,
+    },
     root: { selector: selector || 'body', rect: rootRect, tag: root.tagName.toLowerCase(), classes: String(root.className || '').slice(0, 160), textSnippet: normalize(root.innerText).slice(0, 300), sectionCount },
     images,
     links,

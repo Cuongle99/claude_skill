@@ -87,3 +87,31 @@ test('awaiting_user is rejected unless the run has a verified PASS / PASS_WITH_E
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('state approve --override-qa requires explicit user message and records approved_with_override', () => {
+  const dir = makeProject();
+  try {
+    const context = { startDir: dir, json: true };
+    const section = { run: 'run-ovr', slug: 'header-ovr', hook: 'displayTop', 'source-type': 'demo' };
+
+    assert.equal(stateCommand(['set'], { ...section, status: 'spec_ready' }, context), 0);
+    assert.throws(() => stateCommand(['approve'], { 'override-qa': true, 'user-message': 'duyệt section' }, context), /built, qa_failed or awaiting_user/i);
+    assert.throws(() => stateCommand(['set'], { ...section, status: 'approved_with_override' }, context), /Use state approve/i);
+
+    assert.equal(stateCommand(['set'], { ...section, status: 'qa_failed' }, context), 0);
+    assert.throws(() => stateCommand(['approve'], {}, context), /override-qa/i);
+    assert.throws(() => stateCommand(['approve'], { 'override-qa': true }, context), /user-message/i);
+    assert.throws(() => stateCommand(['approve'], { 'override-qa': true, 'user-message': '   ' }, context), /user-message/i);
+
+    assert.equal(stateCommand(['approve'], { 'override-qa': true, 'user-message': 'duyệt section' }, context), 0);
+    const state = JSON.parse(fs.readFileSync(path.join(dir, 'tmp', 'leo-ui-kit', 'state.json'), 'utf8'));
+    assert.equal(state.activeSection, null);
+    assert.equal(state.history.length, 1);
+    assert.equal(state.history[0].status, 'approved_with_override');
+    assert.equal(state.history[0].previousStatus, 'qa_failed');
+    assert.equal(state.history[0].overrideQa, true);
+    assert.equal(state.history[0].userMessage, 'duyệt section');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
